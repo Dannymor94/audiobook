@@ -41,8 +41,18 @@ jobs:
           test "$(df -Pk "$RUNNER_TEMP" | awk 'END {print $4}')" -gt 7000000
           base=https://huggingface.co/ESpeech/ESpeech-TTS-1_RL-V2/resolve/f582b6e5897fe8a5835059405a8439d13bdf7684
           voc=https://huggingface.co/charactr/vocos-mel-24khz/resolve/0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21
-          curl -fsSL --max-time 30 "$base/vocab.txt" -o "$ASSETS/vocab.txt"
-          grep -Fx '+' "$ASSETS/vocab.txt"
+          curl -fsSL --max-time 30 "https://huggingface.co/ESpeech/ESpeech-TTS-1_RL-V2/raw/f582b6e5897fe8a5835059405a8439d13bdf7684/vocab.txt" -o "$ASSETS/vocab.raw.txt"
+          python - <<'PY'
+          import os, pathlib, hashlib, json
+          root = pathlib.Path(os.environ["ASSETS"])
+          raw = (root / "vocab.raw.txt").read_bytes()
+          rows = raw.decode("utf-8-sig").splitlines()
+          details = {"sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw), "lines": len(rows), "first_rows": rows[:18], "plus_rows": [repr(r) for r in rows if "+" in r][:20]}
+          pathlib.Path("result/vocab-preflight.json").write_text(json.dumps(details, ensure_ascii=False, indent=2))
+          print(details, flush=True)
+          assert len(rows) > 1000 and "+" in rows and " " in rows, "VOCAB_CONTENT_MISMATCH"
+          (root / "vocab.txt").write_text("\n".join(rows) + "\n", encoding="utf-8")
+          PY
           curl -fsSL --max-time 180 "$base/espeech_tts_rlv2.pt" -o "$ASSETS/espeech_tts_rlv2.pt"
           echo "2422df03cd4e939411edae06ab063b89340f70a6dee8cdeab812c4add1bdaa6c  $ASSETS/espeech_tts_rlv2.pt" | sha256sum -c -
           curl -fsSL --max-time 30 "$voc/config.yaml" -o "$ASSETS/vocos/config.yaml"
