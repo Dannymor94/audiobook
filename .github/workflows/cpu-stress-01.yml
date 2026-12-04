@@ -1,0 +1,70 @@
+name: CPU-STRESS-01 public ESpeech probe
+on:
+  push:
+    branches: [research/cpu-stress-01-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: cpu-stress-01-public
+  cancel-in-progress: false
+jobs:
+  public-probe:
+    if: github.run_attempt == 1 && github.event.head_commit.message == 'CPU-STRESS-01: bounded public audition'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      CUDA_VISIBLE_DEVICES: ""
+      HF_HUB_DISABLE_TELEMETRY: "1"
+      WANDB_MODE: disabled
+      TORCH_FORCE_WEIGHTS_ONLY_LOAD: "1"
+      PIP_NO_CACHE_DIR: "1"
+      ASSETS: ${{ runner.temp }}/espeech-assets
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Preflight and public assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$ASSETS/vocos" result
+          free -h
+          df -h "$RUNNER_TEMP"
+          test "$(df -Pk "$RUNNER_TEMP" | awk 'END {print $4}')" -gt 7000000
+          base=https://huggingface.co/ESpeech/ESpeech-TTS-1_RL-V2/resolve/f582b6e5897fe8a5835059405a8439d13bdf7684
+          voc=https://huggingface.co/charactr/vocos-mel-24khz/resolve/0feb3fdd929bcd6649e0e7c5a688cf7dd012ef21
+          curl -fsSL --max-time 30 "$base/vocab.txt" -o "$ASSETS/vocab.txt"
+          grep -Fx '+' "$ASSETS/vocab.txt"
+          curl -fsSL --max-time 180 "$base/espeech_tts_rlv2.pt" -o "$ASSETS/espeech_tts_rlv2.pt"
+          echo "2422df03cd4e939411edae06ab063b89340f70a6dee8cdeab812c4add1bdaa6c  $ASSETS/espeech_tts_rlv2.pt" | sha256sum -c -
+          curl -fsSL --max-time 30 "$voc/config.yaml" -o "$ASSETS/vocos/config.yaml"
+          curl -fsSL --max-time 45 "$voc/pytorch_model.bin" -o "$ASSETS/vocos/pytorch_model.bin"
+          echo "97ec976ad1fd67a33ab2682d29c0ac7df85234fae875aefcc5fb215681a91b2a  $ASSETS/vocos/pytorch_model.bin" | sha256sum -c -
+          if ! command -v espeak-ng >/dev/null; then timeout 60 sudo apt-get install -y --no-install-recommends espeak-ng; fi
+          espeak-ng -v ru -s 150 -w "$ASSETS/reference.wav" "Сегодня тихое утро. Мы смотрим на реку."
+          sha256sum "$ASSETS/vocab.txt" "$ASSETS/reference.wav" > result/input.sha256
+      - name: CPU dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 240 bash -c 'python -m pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu && python -m pip install --no-deps f5-tts==1.1.23 && python -m pip install "numpy<2" librosa soundfile pypinyin rjieba torchdiffeq "x-transformers>=1.31.14" vocos accelerate "ema-pytorch>=0.5.2" wandb datasets tqdm'
+          python -m pip freeze > result/dependencies.txt
+      - name: Bounded CPU synthesis
+        env:
+          HF_HUB_OFFLINE: "1"
+          TRANSFORMERS_OFFLINE: "1"
+        run: timeout --kill-after=10s 300s python -u probe.py
+      - name: Save compact public results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpu-stress-01-public
+          path: result/
+          if-no-files-found: warn
+          retention-days: 3
