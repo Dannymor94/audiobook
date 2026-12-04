@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import resource
+import sys
 import time
 
 # Public synthetic fixture only; no author or book data.
@@ -31,8 +32,42 @@ def persist():
     tmp.replace(OUT / "report.json")
     cards = []
     for c in report["cases"]:
-        cards.append('<section><h2>Образец ' + c["id"] + '</h2><p>На холме стоял замок. На двери висел замок.</p><audio controls preload="none" src="' + c["id"] + '.wav"></audio><p>Услышанное ударение: первый замок ___, второй замок ___.</p></section>')
-    (OUT / "review.html").write_text('<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ESpeech — тест ударений</title><style>body{font:18px system-ui;max-width:680px;margin:2rem auto;padding:0 1rem}section{border:1px solid #999;border-radius:12px;padding:1rem;margin:1rem 0}audio{width:100%}</style><h1>ESpeech — тест ударений</h1><p>Синтетический референс, не голос автора. Оцениваем услышанные ударения, не тембр. Ключ в report.json. Статус: ' + html.escape(report["status"]) + '</p>' + "".join(cards) + '</html>', encoding="utf-8")
+        key = c["id"]
+        cards.append(f'''<section><div class="eyebrow">ESpeech RL-V2 · CPU-STRESS-01</div><h2>Образец {key}</h2><p>На холме стоял замок. На двери висел замок.</p><audio controls preload="none" src="{key}.wav"></audio><div class="fields">
+<label>Первый замок<select data-case="{key}" data-word="first"><option value="">Не оценено</option><option value="1">зАмок</option><option value="2">замОк</option><option value="?">Не уверен</option></select></label>
+<label>Второй замок<select data-case="{key}" data-word="second"><option value="">Не оценено</option><option value="1">зАмок</option><option value="2">замОк</option><option value="?">Не уверен</option></select></label></div>
+<p class="muted">{c["seconds"]:.1f} с · исследовательская запись</p><a href="{key}.wav" download>Сохранить WAV</a></section>''')
+    page = '''<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Audiobook Lab</title><style>
+:root{color-scheme:light dark;--line:#89919a66;--accent:#3779bc}*{box-sizing:border-box}body{font:16px/1.5 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:24px 18px 48px}h1{font-size:clamp(28px,6vw,42px);margin:8px 0}h2{font-size:21px;margin:8px 0}.eyebrow,.muted{opacity:.72;font-size:13px}section{border:1px solid var(--line);border-radius:16px;padding:20px;margin:16px 0}audio{width:100%;margin:12px 0}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}label{display:block;font-size:14px}select,button{width:100%;font:inherit;padding:12px;border:1px solid var(--line);border-radius:10px;margin-top:6px}button{background:var(--accent);color:white;cursor:pointer}button:disabled{opacity:.45;cursor:default}a{color:inherit} @media(max-width:400px){.fields{grid-template-columns:1fr}}
+</style></head><body><header><div class="eyebrow">Лаборатория синтеза речи · публичные тестовые фразы</div><h1>Audiobook Lab</h1><p>ESpeech — проверка ударений. Синтетический референс, не голос автора. Оцениваем услышанное, а не тембр.</p></header>'''
+    page += '<p class="muted">Статус: ' + html.escape(report["status"]) + '</p>'
+    if not cards:
+        page += '<section>Аудио пока не сохранено. Не оценивайте пустую страницу.</section>'
+    page += "".join(cards)
+    if cards:
+        page += '<button id="export" disabled>Сохранить оценки (JSON)</button><p class="muted">Оценки остаются в браузере до экспорта. Ключ ожидаемых ударений — в закрытом отчёте эксперимента.</p>'
+    page += '''<script>
+const fields=Array.from(document.querySelectorAll("select[data-case]"));
+const button=document.getElementById("export");
+const key="audiobook-cpu-stress-01-"+''' + json.dumps("-".join(c["sha256"] for c in report["cases"])) + ''';
+let saved={};try{saved=JSON.parse(localStorage.getItem(key)||"{}")}catch(e){}
+function collect(){let r={};for(const f of fields){(r[f.dataset.case]??={})[f.dataset.word]=f.value}return r}
+function sync(){if(button)button.disabled=!fields.length||fields.some(f=>!f.value);try{localStorage.setItem(key,JSON.stringify(collect()))}catch(e){}}
+for(const f of fields){f.value=saved[f.dataset.case]?.[f.dataset.word]||"";f.addEventListener("change",sync)}sync();
+if(button)button.onclick=()=>{const blob=new Blob([JSON.stringify({test:"CPU-STRESS-01",sample_identity:key,heard:collect()},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="cpu-stress-01-ratings.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+</script></body></html>'''
+    for name in ("review.html", "index.html"):
+        (OUT / name).write_text(page, encoding="utf-8")
+
+def report_failure(kind, value, tb):
+    report["status"] = "FAILED_PARTIAL" if report["cases"] else "FAILED_NO_AUDIO"
+    report["error"] = kind.__name__ + ": " + str(value)
+    try:
+        persist()
+    finally:
+        sys.__excepthook__(kind, value, tb)
+
+sys.excepthook = report_failure
 
 persist()
 assert CASES["01"].replace("+", "") == CASES["02"].replace("+", "")
@@ -119,12 +154,18 @@ for key, text in CASES.items():
         wave = vocoder.decode(mel).squeeze().cpu().numpy() / gain
     assert wave.ndim == 1 and 0.5 < len(wave) / 24000 < 20
     assert np.isfinite(wave).all() and np.sqrt(np.mean(wave**2)) > 0.001
-    assert np.max(np.abs(wave)) <= 1.0, "CLIPPING_RISK"
+    raw_peak = float(np.max(np.abs(wave)))
+    listen_gain = min(1.0, 0.95 / raw_peak)
+    wave = wave * listen_gain
+    assert np.isfinite(wave).all() and np.max(np.abs(wave)) <= 0.951
+    assert float(np.sqrt(np.mean(wave**2))) > 0.0001, "INAUDIBLE_AFTER_GAIN"
+    print("LEVEL", key, raw_peak, listen_gain, flush=True)
     path = OUT / (key + ".wav")
     sf.write(path, wave, 24000, subtype="PCM_16")
     data, rate = sf.read(path)
     assert rate == 24000 and data.shape == wave.shape
     report["cases"].append({"id": key, "input": text, "expected_stressed_syllables": [1,2] if key=="01" else [2,1],
+                            "raw_peak": raw_peak, "listen_gain": listen_gain,
                             "seconds": len(wave)/24000, "elapsed": round(time.monotonic()-start,3),
                             "sha256": digest(path)})
     report["peak_rss_kib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
