@@ -20,7 +20,6 @@ jobs:
       WANDB_MODE: disabled
       TORCH_FORCE_WEIGHTS_ONLY_LOAD: "1"
       PIP_NO_CACHE_DIR: "1"
-      ASSETS: ${{ runner.temp }}/espeech-assets
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,6 +32,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          export ASSETS="$RUNNER_TEMP/espeech-assets"
+          echo "ASSETS=$ASSETS" >> "$GITHUB_ENV"
           mkdir -p "$ASSETS/vocos" result
           free -h
           df -h "$RUNNER_TEMP"
@@ -46,14 +47,14 @@ jobs:
           curl -fsSL --max-time 30 "$voc/config.yaml" -o "$ASSETS/vocos/config.yaml"
           curl -fsSL --max-time 45 "$voc/pytorch_model.bin" -o "$ASSETS/vocos/pytorch_model.bin"
           echo "97ec976ad1fd67a33ab2682d29c0ac7df85234fae875aefcc5fb215681a91b2a  $ASSETS/vocos/pytorch_model.bin" | sha256sum -c -
-          if ! command -v espeak-ng >/dev/null; then timeout 60 sudo apt-get install -y --no-install-recommends espeak-ng; fi
-          espeak-ng -v ru -s 150 -w "$ASSETS/reference.wav" "Сегодня тихое утро. Мы смотрим на реку."
+          if command -v espeak-ng >/dev/null; then speaker=espeak-ng; elif command -v espeak >/dev/null; then speaker=espeak; else timeout 45 sudo apt-get install -y --no-install-recommends espeak-ng; speaker=espeak-ng; fi
+          "$speaker" -v ru -s 150 -w "$ASSETS/reference.wav" "Сегодня тихое утро. Мы смотрим на реку."
           sha256sum "$ASSETS/vocab.txt" "$ASSETS/reference.wav" > result/input.sha256
       - name: CPU dependencies
         shell: bash
         run: |
           set -euo pipefail
-          timeout 240 bash -c 'python -m pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu && python -m pip install --no-deps f5-tts==1.1.23 && python -m pip install "numpy<2" librosa soundfile pypinyin rjieba torchdiffeq "x-transformers>=1.31.14" vocos accelerate "ema-pytorch>=0.5.2" wandb datasets tqdm'
+          timeout 180 bash -c 'python -m pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu && python -m pip install --no-deps f5-tts==1.1.23 && printf "torch==2.8.0+cpu\\ntorchaudio==2.8.0+cpu\\n" > /tmp/cpu-constraints.txt && python -m pip install -c /tmp/cpu-constraints.txt "numpy<2" librosa soundfile pypinyin rjieba torchdiffeq "x-transformers>=1.31.14" vocos accelerate "ema-pytorch>=0.5.2" wandb datasets tqdm'
           python -m pip freeze > result/dependencies.txt
       - name: Bounded CPU synthesis
         env:
