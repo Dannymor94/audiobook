@@ -9,7 +9,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   public-probe:
-    if: github.run_attempt == 1 && github.event.head_commit.message == 'CPU-STRESS-01: bounded public audition'
+    if: >-
+      github.run_attempt == 1 && github.event.head_commit.message == 'CPU-STRESS-01: bounded public audition'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
