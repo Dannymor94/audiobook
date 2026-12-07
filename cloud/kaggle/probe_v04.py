@@ -14,7 +14,8 @@ def call(*args):
         kind="OTHER_CLI_FAILURE"
         for pattern,label in ((r"\b401\b|unauthenticated|unauthorized|invalid.token|expired.token","AUTHENTICATION"),(r"\b403\b|forbidden|permission.denied","PERMISSION"),(r"\b404\b|not.found","NOT_FOUND"),(r"unrecognized.arguments|invalid.choice|no.such.option","CLI_SYNTAX"),(r"\b429\b|rate.limit","RATE_LIMIT"),(r"\b50[0234]\b","PROVIDER_ERROR"),(r"connection|timed.out|name.resolution","NETWORK")):
             if re.search(pattern,s):kind=label;break
-        ERRORS[" ".join(args[:2])]=kind
+        if "modulenotfounderror: no module named 'six'" in s:kind="MISSING_SIX"
+        ERRORS[" ".join(args[:2])+(":"+args[2] if args[:2]==("kernels","status") else "")]=kind
         return None
     except subprocess.TimeoutExpired:
         ERRORS[" ".join(args[:2])]="TIMEOUT";return None
