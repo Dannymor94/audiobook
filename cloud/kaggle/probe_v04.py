@@ -4,11 +4,20 @@ from datetime import datetime,timezone
 
 REFS={"legacy":"dannymorozov/audiobook-public-smoke-46019695614/1",
       "cpu_saved":"dannymorozov/notebook8d772c45a8/1"}
+ERRORS={}
 def call(*args):
     try:
         p=subprocess.run(["kaggle",*args],capture_output=True,text=True,timeout=45)
-        return p.stdout if p.returncode==0 else None
-    except subprocess.TimeoutExpired:return None
+        if p.returncode==0:return p.stdout
+        # Classify only; never output raw response, credentials, or traceback.
+        s=(p.stdout+" "+p.stderr).lower()
+        kind="OTHER_CLI_FAILURE"
+        for pattern,label in ((r"\b401\b|unauthenticated|unauthorized|invalid.token|expired.token","AUTHENTICATION"),(r"\b403\b|forbidden|permission.denied","PERMISSION"),(r"\b404\b|not.found","NOT_FOUND"),(r"unrecognized.arguments|invalid.choice|no.such.option","CLI_SYNTAX"),(r"\b429\b|rate.limit","RATE_LIMIT"),(r"\b50[0234]\b","PROVIDER_ERROR"),(r"connection|timed.out|name.resolution","NETWORK")):
+            if re.search(pattern,s):kind=label;break
+        ERRORS[" ".join(args[:2])]=kind
+        return None
+    except subprocess.TimeoutExpired:
+        ERRORS[" ".join(args[:2])]="TIMEOUT";return None
 def main():
     if not os.environ.get("KAGGLE_API_TOKEN"):
         print("PROBE_BLOCKED_TOKEN_MISSING");return
@@ -32,5 +41,6 @@ def main():
     result["legacy_terminal_proven"]=result["status"]["legacy"].split(".")[-1].lower() in ("complete","error","cancelacknowledged")
     # Provider status alone does not release the accounting reservation.
     result["admission_ready"]=False
+    result["classified_errors"]=ERRORS
     print("READ_ONLY_EVIDENCE",json.dumps(result,sort_keys=True),flush=True)
 if __name__=="__main__":main()
