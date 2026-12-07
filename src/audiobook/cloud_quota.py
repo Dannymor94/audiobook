@@ -148,9 +148,20 @@ def admit(events, quota, request, now):
         return dict(allowed=False,reason="STALE_QUOTA")
     runtime=integer(request["timeout_seconds"],minimum=1)
     count=integer(request["max_gpu_count"],minimum=1)
-    # First qualified stage: one GPU, <=10 minutes, no unbounded queue horizon.
-    if runtime>600 or count!=1 or request.get("gpu_accounting_verified") is not True:
+    # V0.4 proposal: existing single GPU route unchanged; dual T4 only
+    # when provider timeout, account accelerator availability and conservative
+    # upper bound on billed GPU seconds have separately verified evidence.
+    dual = count==2 and request.get("accelerator")=="NvidiaTeslaT4"
+    if runtime>600 or count not in (1,2) or (count==2 and not dual) or request.get("gpu_accounting_verified") is not True:
         return dict(allowed=False,reason="UNQUALIFIED_GPU_BOUND")
+    if dual:
+        evidence=request.get("dual_t4_evidence",{})
+        if (evidence.get("provider_timeout_verified") is not True
+                or evidence.get("allocation_verified") is not True
+                or evidence.get("max_debit_multiplier")!=2
+                or evidence.get("account")!=request["account"]
+                or not HEX.fullmatch(evidence.get("receipt_sha256",""))):
+            return dict(allowed=False,reason="DUAL_T4_EVIDENCE_REQUIRED")
     queue=integer(request["max_queue_seconds"],minimum=1)
     if queue>7200 or at+timedelta(seconds=queue+runtime)>=reset:
         return dict(allowed=False,reason="RESET_OR_QUEUE_BOUND")

@@ -1,0 +1,38 @@
+name: K04 quota contract and read-only Kaggle evidence
+on:
+  push:
+    branches: [research/kaggle-v04-quota]
+permissions:
+  contents: read
+concurrency:
+  group: audiobook-kaggle-public-smoke
+  cancel-in-progress: false
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install pytest
+          PYTHONPATH=src python -m pytest -q tests/test_cloud_quota.py tests/test_cloud_quota_v04.py
+  provider-read-only:
+    if: github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install kaggle==2.2.5
+      - run: python cloud/kaggle/probe_v04.py
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
