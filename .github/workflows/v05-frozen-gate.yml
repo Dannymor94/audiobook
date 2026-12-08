@@ -1,0 +1,19 @@
+name: V05 frozen journal live read-only gate
+on:
+  push:
+    branches: [fix/kaggle-v041-safety]
+    paths: ['.github/workflows/v05-frozen-gate.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: PYTHONPATH=src python -m audiobook.cloud_gate

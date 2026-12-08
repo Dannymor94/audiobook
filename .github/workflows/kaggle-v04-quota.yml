@@ -20,7 +20,7 @@ jobs:
           python-version: '3.11'
       - run: |
           python -m pip install pytest
-          PYTHONPATH=src python -m pytest -q tests/test_cloud_quota.py tests/test_cloud_quota_v04.py
+          PYTHONPATH=src python -m pytest -q tests/test_cloud_quota.py tests/test_cloud_quota_v04.py tests/test_cloud_gate.py
   provider-read-only:
     if: github.run_attempt == 1 && github.ref == 'refs/heads/research/kaggle-v04-quota'
     runs-on: ubuntu-latest
