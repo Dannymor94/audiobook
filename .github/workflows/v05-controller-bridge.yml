@@ -1,0 +1,30 @@
+name: V05 cross-repository controller bridge
+on:
+  push:
+    branches: [fix/kaggle-v041-safety]
+    paths:
+      - '.github/workflows/v05-controller-bridge.yml'
+      - 'src/audiobook/cloud_bridge.py'
+      - 'cloud/kaggle/bridge_v05.py'
+permissions:
+  contents: read
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: Dannymor94/audiobook-listen
+          ref: 92e01d073438ab053a069c517c22842b5b153ffb
+          path: public-pilot
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install pytest
+          PYTHONPATH=src:tests python cloud/kaggle/bridge_v05.py public-pilot/lab/kaggle/v04
