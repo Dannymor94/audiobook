@@ -26,3 +26,7 @@ def test_existing_hold_still_blocks():
     p=Path(__file__).resolve().parents[1]/"cloud/ledger/gpu-events.jsonl"
     e=[json.loads(l) for l in p.read_text().splitlines()]
     assert admit(e,quota(),dual(),NOW)["reason"]=="OUTSTANDING_GPU_JOB"
+
+@pytest.mark.parametrize("accelerator,count", [("NvidiaTeslaT4",1),("NvidiaTeslaP100",2),("unknown",1),(None,1),("",1)])
+def test_accelerator_count_fail_closed(accelerator,count):
+    assert admit([],quota(),request(accelerator=accelerator,max_gpu_count=count),NOW)["reason"]=="UNQUALIFIED_GPU_BOUND"
