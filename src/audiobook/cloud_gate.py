@@ -6,17 +6,15 @@ here. The historical anchor must remain present even after future appends.
 from __future__ import annotations
 
 import json
-from urllib.parse import quote
-from urllib.request import Request, urlopen, HTTPRedirectHandler, build_opener
-from urllib.error import HTTPError
+from urllib.request import Request, HTTPRedirectHandler, build_opener
 
 from .cloud_controller import AdmissionBlocked, GitHubLedger
-from .cloud_quota import ACTIVE, replay, event_hash
+from .cloud_quota import ACTIVE, replay
 
 REPO = "Dannymor94/audiobook"
 BRANCH = "ops/gpu-ledger"
 REF = "refs/heads/ops/gpu-ledger"
-BASE = "/repos/" + REPO
+BASE = "/repos/Dannymor94/audiobook"
 IMMUTABLE_ID = 29001892
 WRITERS_ID = 29003996
 ANCHOR_BLOB = "12f952c89c39ae1a354c7f84cca20bd350fcce7b"
@@ -37,7 +35,8 @@ def github_read(method, path, body=None):
         "X-GitHub-Api-Version":"2022-11-28",
         "User-Agent":"audiobook-v05-read-only-gate",
     })
-    with build_opener(NoRedirect()).open(req, timeout=20) as res:
+    fetch = build_opener(NoRedirect()).open
+    with fetch(req, timeout=20) as res:
         data = res.read(2*1024*1024+1)
         if len(data)>2*1024*1024:
             raise AdmissionBlocked("RESPONSE_SIZE")
