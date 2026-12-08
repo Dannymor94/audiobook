@@ -58,3 +58,19 @@ def test_rule_drift_blocks_before_reading_ledger(change):
 def test_live_transport_refuses_mutations():
     with pytest.raises(AdmissionBlocked,match="READ_ONLY_TRANSPORT"):
         github_read("PUT",BASE+"/contents/cloud/ledger/gpu-events.jsonl",{})
+
+
+def test_public_observation_never_treats_hidden_bypass_as_empty():
+    get,_=fixture_api(lambda r:r.pop("bypass_actors"))
+    with pytest.raises(AdmissionBlocked,match="RULESET_MISMATCH"):
+        inspect_frozen_gate(get)
+    result=inspect_frozen_gate(get,public_observation=True)
+    assert result["public_rule_shape_verified"] and not result["rules_verified"]
+    assert not result["execution_enabled"]
+    assert "RULESET_BYPASS_VISIBILITY_REQUIRED" in result["blockers"]
+
+
+def test_public_observation_rejects_visible_bypass():
+    get,_=fixture_api(lambda r:r.update(bypass_actors=[{"actor_id":1}]))
+    with pytest.raises(AdmissionBlocked,match="RULESET_MISMATCH"):
+        inspect_frozen_gate(get,public_observation=True)
