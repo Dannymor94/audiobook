@@ -151,8 +151,11 @@ def admit(events, quota, request, now):
     # V0.4 proposal: existing single GPU route unchanged; dual T4 only
     # when provider timeout, account accelerator availability and conservative
     # upper bound on billed GPU seconds have separately verified evidence.
-    dual = count==2 and request.get("accelerator")=="NvidiaTeslaT4"
-    if runtime>600 or count not in (1,2) or (count==2 and not dual) or request.get("gpu_accounting_verified") is not True:
+    accelerator = request.get("accelerator")
+    # Explicit allowlist; an omitted or unknown accelerator is not a GPU bound.
+    expected_count = {"NvidiaTeslaP100": 1, "NvidiaTeslaT4": 2}.get(accelerator) if isinstance(accelerator, str) else None
+    dual = accelerator == "NvidiaTeslaT4"
+    if runtime>600 or expected_count is None or count != expected_count or request.get("gpu_accounting_verified") is not True:
         return dict(allowed=False,reason="UNQUALIFIED_GPU_BOUND")
     if dual:
         evidence=request.get("dual_t4_evidence",{})
