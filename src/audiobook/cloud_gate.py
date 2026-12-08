@@ -28,7 +28,7 @@ class NoRedirect(HTTPRedirectHandler):
 
 def github_read(method, path, body=None):
     """Public GET only, fixed host/repository, bounded response and no retries."""
-    if method != "GET" or body is not None or not path.startswith(BASE + "/"):
+    if method != "GET" or body is not None or not path.startswith(f"{BASE}/"):
         raise AdmissionBlocked("READ_ONLY_TRANSPORT")
     req = Request("https://api.github.com" + path, headers={
         "Accept":"application/vnd.github+json",
