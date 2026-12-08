@@ -14,7 +14,7 @@ def quota(**kw):
 
 def request(**kw):
     q=dict(provider="kaggle",resource="GPU",data_class="public_fixture",account="demo",
-           timeout_seconds=600,max_gpu_count=1,max_queue_seconds=7200,gpu_accounting_verified=True)
+           timeout_seconds=600,max_gpu_count=1,accelerator="NvidiaTeslaP100",max_queue_seconds=7200,gpu_accounting_verified=True)
     q.update(kw)
     return q
 
