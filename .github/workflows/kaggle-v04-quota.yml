@@ -1,7 +1,7 @@
 name: K04 quota contract and read-only Kaggle evidence
 on:
   push:
-    branches: [research/kaggle-v04-quota]
+    branches: [research/kaggle-v04-quota, fix/kaggle-v041-safety]
 permissions:
   contents: read
 concurrency:
@@ -22,7 +22,7 @@ jobs:
           python -m pip install pytest
           PYTHONPATH=src python -m pytest -q tests/test_cloud_quota.py tests/test_cloud_quota_v04.py
   provider-read-only:
-    if: github.run_attempt == 1
+    if: github.run_attempt == 1 && github.ref == 'refs/heads/research/kaggle-v04-quota'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
