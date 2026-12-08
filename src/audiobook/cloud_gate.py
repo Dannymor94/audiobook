@@ -30,7 +30,7 @@ def github_read(method, path, body=None):
     """Public GET only, fixed host/repository, bounded response and no retries."""
     if method != "GET" or body is not None or not path.startswith(f"{BASE}/"):
         raise AdmissionBlocked("READ_ONLY_TRANSPORT")
-    req = Request("https://api.github.com" + path, headers={
+    req = Request(f"https://api.github.com{path}", headers={
         "Accept":"application/vnd.github+json",
         "X-GitHub-Api-Version":"2022-11-28",
         "User-Agent":"audiobook-v05-read-only-gate",
