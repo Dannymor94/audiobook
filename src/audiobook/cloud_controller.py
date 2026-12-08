@@ -11,7 +11,8 @@ from dataclasses import dataclass
 import hashlib
 import json
 import re
-from urllib.parse import quote, urlencode
+from pathlib import PurePosixPath
+from urllib.parse import urlencode
 
 from .cloud_quota import admit, append_event, replay, timestamp
 
@@ -51,7 +52,7 @@ class GitHubLedger:
             raise ValueError("CANONICAL_BRANCH_REQUIRED")
         self.request = request
         self.branch = branch
-        self.path = "/repos/Dannymor94/audiobook/contents/" + LEDGER
+        self.path = str(PurePosixPath("/repos/Dannymor94/audiobook/contents") / LEDGER)
 
     def read(self):
         obj = self.request("GET", self.path + "?" + urlencode({"ref": self.branch}))
