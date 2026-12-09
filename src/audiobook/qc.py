@@ -288,6 +288,9 @@ def _measure(model, wav_path: Path, text: str, watch: set[str], min_conf: float)
 def run(config: dict, section: str | None = None) -> int:
     if not section:
         raise SystemExit("qc: --section обязателен")
+    from audiobook import adaptive_qc
+    if adaptive_qc.enabled(config):
+        return adaptive_qc.run(config, section)
     from audiobook.synth import _read_manifest, _write_manifest
 
     sec_dir = paths.OUT / "sections" / section

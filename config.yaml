@@ -115,6 +115,8 @@ pauses_ms:
   # "Шаг третий. …" в начале абзаца: метка шага — отдельным чанком с паузой.
   step_label: 800
 qc:
+  # V09: opt-in fresh lexical plan only; no synthesis or manifest/WAV changes.
+  adaptive_plan_only: false
   whisper_model: small           # models/whisper/small
   cer_threshold: 0.05
   # Пороги стыков чанков (joins). Не входят в хеш; калибруются в G16.
