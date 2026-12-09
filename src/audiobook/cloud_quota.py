@@ -157,13 +157,25 @@ def admit(events, quota, request, now):
     dual = accelerator == "NvidiaTeslaT4"
     if runtime>600 or expected_count is None or count != expected_count or request.get("gpu_accounting_verified") is not True:
         return dict(allowed=False,reason="UNQUALIFIED_GPU_BOUND")
+    multiplier = count
     if dual:
         evidence=request.get("dual_t4_evidence",{})
+        if not isinstance(evidence, dict):
+            return dict(allowed=False,reason="DUAL_T4_EVIDENCE_REQUIRED")
+        multiplier = evidence.get("max_debit_multiplier")
         if (evidence.get("provider_timeout_verified") is not True
                 or evidence.get("allocation_verified") is not True
-                or evidence.get("max_debit_multiplier")!=2
+                or type(multiplier) is not int or multiplier not in (1, 2)
                 or evidence.get("account")!=request["account"]
                 or not HEX.fullmatch(evidence.get("receipt_sha256",""))):
+            return dict(allowed=False,reason="DUAL_T4_EVIDENCE_REQUIRED")
+        # Physical allocation is two GPUs; reduced quota debit requires a
+        # separately authenticated account-scoped billing receipt. The live
+        # controller verifier must independently authenticate this evidence.
+        if multiplier == 1 and (
+                evidence.get("billing_rule") != "T4_X2_PER_ELAPSED_SESSION"
+                or evidence.get("billing_verified") is not True
+                or not HEX.fullmatch(evidence.get("billing_receipt_sha256",""))):
             return dict(allowed=False,reason="DUAL_T4_EVIDENCE_REQUIRED")
     queue=integer(request["max_queue_seconds"],minimum=1)
     if queue>7200 or at+timedelta(seconds=queue+runtime)>=reset:
@@ -176,9 +188,10 @@ def admit(events, quota, request, now):
     # Two decimal hour display can overstate by ~18s; subtract 36s.
     remaining=max(Decimal(0),remaining-36)
     reserve=(total*Decimal(".2")).to_integral_value(rounding=ROUND_CEILING)
-    debit=runtime*count
+    debit=runtime*multiplier
     if remaining-debit<reserve or used+36+debit>total-reserve:
         return dict(allowed=False,reason="RESERVE_LIMIT")
     return dict(allowed=True,reserved_seconds=debit,reserve_seconds=int(reserve),
+                max_debit_multiplier=multiplier,
                 refresh_at=quota["refresh_at"],observed_at=quota["observed_at"],
                 note="Persist reservation and submission intent with durable CAS before push")

@@ -161,3 +161,89 @@ def test_real_legacy_hold_controller_never_writes():
     with pytest.raises(AdmissionBlocked,match="OUTSTANDING_GPU_JOB"):
         reserve_intent(GitHubLedger(api,branch="canonical"),**controller_args())
     assert api.puts==0
+
+
+# PROD-01: billing multiplier is distinct from physical GPU allocation.
+def single_debit_dual():
+    req=dual()
+    req["dual_t4_evidence"].update(max_debit_multiplier=1,
+        billing_rule="T4_X2_PER_ELAPSED_SESSION",billing_verified=True,
+        billing_receipt_sha256="b"*64)
+    return req
+
+
+def test_t4_two_cards_one_verified_billing_hour():
+    req=single_debit_dual()
+    result=admit([],quota(),req,NOW)
+    assert result["allowed"] and result["reserved_seconds"]==600
+    assert result["max_debit_multiplier"]==1
+    assert req["max_gpu_count"]==2
+    store=GitHubLedger(FakeLedgerAPI(),branch="canonical")
+    snap=reserve_intent(store,**controller_args(request=req))
+    job=replay(snap.events)[0]["run-1"]
+    assert job["max_gpu_count"]==2 and job["max_debit_multiplier"]==1
+    assert job["billing_receipt_sha256"]=="b"*64
+
+
+@pytest.mark.parametrize("key,value",[("billing_rule","wrong"),
+    ("billing_verified",False),("billing_receipt_sha256","wrong"),
+    ("max_debit_multiplier",True),("max_debit_multiplier",1.0)])
+def test_discounted_billing_requires_exact_evidence(key,value):
+    req=single_debit_dual()
+    req["dual_t4_evidence"][key]=value
+    assert admit([],quota(),req,NOW)["reason"]=="DUAL_T4_EVIDENCE_REQUIRED"
+
+
+from audiobook.cloud_legacy import prepare_legacy_cancellation, REMOTE, KEY
+from audiobook.cloud_controller import Snapshot
+from audiobook.cloud_gate import ANCHOR_BLOB
+
+
+def legacy_snapshot():
+    path=Path(__file__).resolve().parents[1]/"cloud/ledger/gpu-events.jsonl"
+    raw=path.read_bytes()
+    blob=hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()
+    assert blob==ANCHOR_BLOB
+    return Snapshot(blob,[json.loads(l) for l in raw.splitlines()])
+
+
+def legacy_receipt(**kw):
+    d=dict(provider="kaggle",case="285446",remote_ref=REMOTE,state="CANCELLED",
+           never_started=True,can_restart=False,usage_seconds=0,accounting_settled=True,
+           provider_at="2026-12-09T11:55:00+00:00")
+    d.update(kw)
+    return d
+
+
+def test_legacy_cancellation_candidate_preserves_history():
+    from audiobook.cloud_quota import event_hash
+    before=legacy_snapshot()
+    receipt=legacy_receipt()
+    after=prepare_legacy_cancellation(before,receipt,verify=lambda r:r==receipt,
+                                      now="2026-12-10T00:00:00+00:00")
+    assert len(before.events)==2 and after[:2]==before.events and len(after)==3
+    assert replay(after)[0][KEY]["state"]=="CANCELLED"
+    assert after[-1]["evidence_sha256"]==event_hash(receipt)
+
+
+@pytest.mark.parametrize("change",[
+    dict(remote_ref=REMOTE[:-1]+"2"),dict(never_started=False),dict(can_restart=True),
+    dict(usage_seconds=False),dict(usage_seconds=1),dict(accounting_settled=False),
+    dict(state="VERIFIED"),dict(case="other"),dict(provider_at="2026-12-11T00:00:00+00:00"),
+])
+def test_legacy_receipt_rejects_bad_evidence(change):
+    with pytest.raises(AdmissionBlocked,match="LEGACY_"):
+        prepare_legacy_cancellation(legacy_snapshot(),legacy_receipt(**change),
+             verify=lambda r:True,now="2026-12-10T00:00:00+00:00")
+
+
+def test_legacy_no_authoritative_verification_no_candidate():
+    with pytest.raises(AdmissionBlocked,match="LEGACY_EVIDENCE_UNVERIFIED"):
+        prepare_legacy_cancellation(legacy_snapshot(),legacy_receipt(),
+             verify=lambda r:False,now="2026-12-10T00:00:00+00:00")
+
+
+def test_legacy_different_anchor_rejected():
+    with pytest.raises(AdmissionBlocked,match="LEGACY_ANCHOR_REQUIRED"):
+        prepare_legacy_cancellation(Snapshot("a"*40,legacy_snapshot().events),legacy_receipt(),
+             verify=lambda r:True,now="2026-12-10T00:00:00+00:00")

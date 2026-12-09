@@ -112,7 +112,10 @@ def reserve_intent(store, *, quota, request, key, slug, plan, code, model_digest
     job.update(slug=slug, reserved_seconds=decision["reserved_seconds"],
                plan_sha256=hashlib.sha256(plan).hexdigest(),
                code_sha256=hashlib.sha256(code).hexdigest(), model_sha256=model_digest,
-               quota_observed_at=decision["observed_at"], quota_refresh_at=decision["refresh_at"])
+               quota_observed_at=decision["observed_at"], quota_refresh_at=decision["refresh_at"],
+               max_debit_multiplier=decision["max_debit_multiplier"])
+    if request["accelerator"] == "NvidiaTeslaT4" and decision["max_debit_multiplier"] == 1:
+        job["billing_receipt_sha256"] = request["dual_t4_evidence"]["billing_receipt_sha256"]
     events = append_event(before.events, dict(at=now, key=key, state="RESERVED", job=job),
                           expected_tip=tip)
     _, tip = replay(events)
