@@ -30,3 +30,27 @@ Official release https://github.com/Kaggle/docker-python/releases/tag/v174-GPU-1
 ## Release gate
 
 Before first synthetic GPU smoke: protected journal and isolated writer, authoritative legacy reconciliation, fresh quota, exact provider timeout/allocation/accounting evidence, verified target runtime/model/plan and mounted inputs, trusted live controller adapter, independent review. Preserve zero-spend guard, 20% quota reserve and single-job limit. Never launch full book under this gate.
+
+## 2026-12-10 production handoff — zero-spend chapter rendering
+
+Owner authorizes free compute, including public platforms. Budget is zero: no paid credits, subscriptions, overage, or automatic billing. Public code and synthetic fixtures may be used publicly; author manuscript, reference recordings, latents and rendered author audio are private by default. Do not send author material through public artifacts or logs. Full-book execution remains gated by accepted author-voice chapter quality.
+
+### Legacy evidence update (redacted operational summary)
+Kaggle Support's reply dated 2026-12-09 11:55 UTC was read directly in the owner's mailbox. It identifies the same historical notebook/version discussed above. Support confirms:
+- the notebook was deleted on November 27 and its pending T4 x2 run was cancelled;
+- the run never started, consumed no quota, and cannot start or consume quota now;
+- status for a deleted notebook is unavailable by design;
+- queue waiting does not consume GPU quota; T4 x2 is billed as one quota hour per elapsed running hour;
+- maximum GPU session duration is 12 hours; weekly quota resets Saturday 00:00 UTC.
+
+This is sufficient provider evidence to prepare a scoped CANCELLED reconciliation, not VERIFIED or COMPLETE. The original email stays in the owner's mailbox. This public summary is not a cryptographic receipt or an authenticated runtime verifier. Independently validate the exact provider reply and canonicalize a minimal evidence receipt before any ledger mutation. Append only through the dedicated authorized writer with CAS, preserving both original events and the immutable anchor. Do not weaken rules, bypass protection, or use stale quota as admission. The existing conservative 2x reservation remains until accounting changes are reviewed and tested; distinguish card allocation from billed quota multiplier.
+
+### Minimal production order
+1. Establish the authorized narrow journal writer and reconcile the exact legacy job; refresh live quota and preserve the 20% reserve.
+2. Finish the live provider adapter and admission-bound executable for a single bounded synthetic GPU smoke, with stop/receipt/recovery validation. No author data in smoke.
+3. Validate private transport, existing author reference/latent provenance, chapter manifest and reusable WAV hashes; exclude already valid chunks.
+4. Render missing chunks of chapter 1 in resumable batches; persist and verify each completed batch before advancing. Preserve accepted WAVs and stage repair candidates separately.
+5. Check lexical completeness, risk-directed human stress listening and voice/pacing; assemble chapter MP3. Obtain owner acceptance before advancing the production queue chapter by chapter.
+6. Measure effective RTF including overhead and retries; schedule within available free budget, reserve and reset boundaries. Fall back only to qualified free resources, not billing.
+
+Status at this handoff: provider reply obtained; protected journal unchanged, writer and live adapter not yet qualified. GPU remains NO GO until gates pass. No render, quota debit, author data transfer, or ruleset modification performed by this documentation change.
