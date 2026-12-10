@@ -1,112 +1,11 @@
-name: PROD-04 GPU lifecycle smoke (one shot)
+# Retired credential-bearing workflow. Historical runs remain in GitHub.
+name: Retired prod04-gpu-lifecycle
 on:
-  push:
-    branches: [fix/kaggle-v041-safety]
-    paths: ['.github/workflows/prod04-gpu-lifecycle.yml']
-permissions:
-  contents: read
-concurrency:
-  group: audiobook-kaggle-public-smoke
-  cancel-in-progress: false
+  workflow_dispatch:
+permissions: {}
 jobs:
-  smoke:
-    if: github.repository == 'Dannymor94/audiobook' && github.run_attempt == 1
+  disabled:
+    if: ${{ false }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - run: |
-          python -m pip install --retries 0 kaggle==2.2.5 kagglesdk==0.1.39 python-dateutil==2.9.0.post0 six==1.17.0
-          python -m pip check
-      - name: Run bounded GPU lifecycle test
-        env:
-          PYTHONPATH: src:cloud/kaggle
-          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-          APP_KEY: ${{ secrets.GPU_CONTROLLER_PRIVATE_KEY }}
-        run: |
-          python - <<'PY'
-          import base64, json, os, subprocess, tempfile, time
-          from urllib.request import Request, build_opener, HTTPRedirectHandler
-          from urllib.error import HTTPError
-
-          class NoRedirect(HTTPRedirectHandler):
-              def redirect_request(self, *args, **kwargs):
-                  raise RuntimeError("REDIRECT_REFUSED")
-
-          opener = build_opener(NoRedirect())
-          def api(method, path, auth, payload=None):
-              req = Request(f"https://api.github.com{path}", method=method,
-                            data=None if payload is None else json.dumps(payload).encode(),
-                            headers={"Authorization": f"Bearer {auth}",
-                                     "Accept": "application/vnd.github+json",
-                                     "Content-Type": "application/json",
-                                     "X-GitHub-Api-Version": "2022-11-28",
-                                     "User-Agent": "audiobook-controller-lifecycle"})
-              with opener.open(req, timeout=15) as result:
-                  raw = result.read(1024 * 1024 + 1)
-                  if len(raw) > 1024 * 1024:
-                      raise RuntimeError("RESPONSE_TOO_LARGE")
-                  return json.loads(raw) if raw else {}
-
-          def enc(raw):
-              return base64.urlsafe_b64encode(raw).rstrip(b"=")
-          def obj(value):
-              return enc(json.dumps(value, separators=(",", ":")).encode())
-          key = os.environ.pop("APP_KEY", "")
-          if not key:
-              raise SystemExit("APP_KEY_MISSING")
-          now = int(time.time())
-          data = obj({"alg":"RS256","typ":"JWT"}) + b"." + obj(
-              {"iat":now-60,"exp":now+300,"iss":"6148101"})
-          with tempfile.TemporaryDirectory() as directory:
-              path = os.path.join(directory, "key.pem")
-              fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-              with os.fdopen(fd, "w") as stream:
-                  stream.write(key)
-              key = ""
-              signed = subprocess.run(["openssl","dgst","-sha256","-sign",path],
-                                      input=data,capture_output=True,timeout=10)
-              if signed.returncode:
-                  raise SystemExit("APP_KEY_INVALID")
-          jwt = (data + b"." + enc(signed.stdout)).decode("ascii")
-          token = None
-          stage = "installation"
-          try:
-              install = api("GET","/repos/Dannymor94/audiobook/installation",jwt)
-              if (install.get("app_id") != 6148101
-                  or install.get("account",{}).get("login","").lower() != "dannymor94"
-                  or install.get("repository_selection") != "selected"
-                  or install.get("permissions",{}).get("contents") != "write"
-                  or install.get("suspended_at") is not None):
-                  raise RuntimeError("INSTALLATION_SCOPE_MISMATCH")
-              stage = "token"
-              result = api("POST",f"/app/installations/{int(install['id'])}/access_tokens",jwt,
-                           {"repositories":["audiobook"],"permissions":{"contents":"write"}})
-              token = result["token"]
-              if result.get("permissions",{}).get("contents") != "write":
-                  raise RuntimeError("TOKEN_SCOPE_MISMATCH")
-              stage = "repository"
-              scoped = api("GET","/installation/repositories",token)
-              if scoped.get("total_count") != 1 or [
-                  row["full_name"].lower() for row in scoped["repositories"]
-              ] != ["dannymor94/audiobook"]:
-                  raise RuntimeError("REPOSITORY_SCOPE_MISMATCH")
-              stage = "gpu-lifecycle"
-              from lifecycle_smoke import run
-              run(lambda method,path,body=None:api(method,path,token,body))
-          except HTTPError as exc:
-              raise SystemExit(f"LIFECYCLE_FAILED stage={stage} HTTP={exc.code}") from None
-          except Exception:
-              raise SystemExit(f"LIFECYCLE_FAILED stage={stage}") from None
-          finally:
-              if token:
-                  try:
-                      api("DELETE","/installation/token",token)
-                  except Exception:
-                      raise SystemExit("TOKEN_REVOCATION_FAILED") from None
-          PY
+      - run: echo "Retired; GPU-FIX gates required"

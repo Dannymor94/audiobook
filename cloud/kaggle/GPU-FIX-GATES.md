@@ -54,3 +54,16 @@ A terminal receipt must separately verify exact identity, state and settled
 accounting. Existing UNKNOWN jobs require reconciliation rather than blind
 cancellation. Synthetic interruption and failure tests accompany this module.
 A live authenticated adapter and separate deployment are still required.
+
+## Credential exposure reduction
+
+At this revision the eight legacy workflows that consumed Kaggle or GitHub
+App credentials have been changed on the safety branch: seven are inert
+manual-only placeholders and the K04 synthetic test workflow no longer
+contains its credential-bearing job. Historical run links remain valid.
+This does not disable older copies on other branches or revoke repository
+secrets. The owner must remove repository-scoped keys and rotate exposed
+credentials. The protected environment is not yet provisioned. Do not
+re-enable the GPU launcher or place secrets in an unprotected environment.
+Watchdog synthetic regression run 48590071289: 1017 passed, 3 deselected.
+Support follow-up for case 285446 sent; exact terminal receipt still pending.

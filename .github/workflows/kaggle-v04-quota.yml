@@ -1,4 +1,4 @@
-name: K04 quota contract and read-only Kaggle evidence
+name: K04 synthetic quota contract
 on:
   push:
     branches: [research/kaggle-v04-quota, fix/kaggle-v041-safety]
@@ -21,33 +21,3 @@ jobs:
       - run: |
           python -m pip install pytest
           PYTHONPATH=src python -m pytest -q tests/test_cloud_quota.py tests/test_cloud_quota_v04.py tests/test_cloud_gate.py
-  provider-read-only:
-    if: github.run_attempt == 1 && github.ref == 'refs/heads/research/kaggle-v04-quota'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - name: Reproduce CLI import failure without credentials
-        run: |
-          python -m pip install kaggle==2.2.5 kagglesdk==0.1.39 python-dateutil==4.0.0
-          python - <<'PY'
-          import subprocess, os
-          env={k:v for k,v in os.environ.items() if not k.startswith("KAGGLE_")}
-          r=subprocess.run(["kaggle","--help"],env=env,capture_output=True,text=True,timeout=30)
-          print("ORIGINAL_HELP_RC",r.returncode)
-          print("MISSING_SIX_REPRODUCED", "ModuleNotFoundError: No module named 'six'" in r.stderr)
-          PY
-      - name: Pin compatible CLI dependencies
-        run: |
-          python -m pip install python-dateutil==2.9.0.post0 six==1.17.0
-          python -m pip check
-          kaggle --help >/dev/null
-          python -c "import importlib.metadata as m; print('CLI_IMPORT_PASS', {x:m.version(x) for x in ('kaggle','kagglesdk','python-dateutil','six')})"
-      - run: python cloud/kaggle/probe_v04.py
-        env:
-          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
