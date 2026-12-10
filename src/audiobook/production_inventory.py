@@ -40,11 +40,13 @@ def wav_valid(path, duration_ms):
                     or abs(round(stream.frames / 24) - duration_ms) > 2):
                 return False
             frames = 0
+            nonzero = False
             for block in stream.blocks(blocksize=65536, dtype="float32"):
                 if not np.isfinite(block).all():
                     return False
+                nonzero = nonzero or bool(np.any(block != 0))
                 frames += len(block)
-            return frames == stream.frames
+            return frames == stream.frames and nonzero
     except (OSError, RuntimeError, ValueError):
         return False
 

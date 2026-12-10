@@ -103,6 +103,12 @@ def transition(store,key,state,**kw):
 
 
 def run(gh):
+    # Audit P0: provider timeout and allocation have not been independently
+    # qualified; do not mint self-certified evidence or submit another job.
+    raise AdmissionBlocked("LIVE_GPU_QUALIFICATION_REQUIRED")
+
+
+def _unqualified_candidate(gh):
     from kaggle.api.kaggle_api_extended import KaggleApi
     from kagglesdk.kernels.types.kernels_api_service import (
         ApiSaveKernelRequest, ApiGetKernelSessionStatusRequest,
@@ -112,7 +118,7 @@ def run(gh):
     if api.get_config_value("username")!=ACCOUNT:
         raise RuntimeError("ACCOUNT_MISMATCH")
     gate=inspect_frozen_gate(lambda m,p,b=None:gh(m,p,b),public_observation=True,dedicated_writer=True)
-    if gate["active_jobs"] or gate["ledger_blob"]!="9431b459b41197bdfd636d11254244cf714d5160":
+    if gate["active_jobs"]:
         raise RuntimeError("CANONICAL_JOURNAL_NOT_IDLE")
     def ledger_only(method,path,body=None):
         if method=="GET" and path.startswith(BASE+"/contents/cloud/ledger/gpu-events.jsonl?ref="):
@@ -165,12 +171,12 @@ def run(gh):
              "rule":"T4_X2_PER_ELAPSED_SESSION","multiplier":1,
              "confirmed_at":"2026-12-09T11:55:15+00:00"}
     receipt=event_hash(billing)
-    q=quota()
+    q=dict(quota(),zero_spend_verified=False)
     print("QUOTA_BEFORE",json.dumps(q,sort_keys=True),flush=True)
     request=dict(provider="kaggle",resource="GPU",data_class="public_fixture",account=ACCOUNT,
          timeout_seconds=TIMEOUT,max_gpu_count=2,accelerator="NvidiaTeslaT4",
          max_queue_seconds=QUEUE,gpu_accounting_verified=True,
-         dual_t4_evidence=dict(provider_timeout_verified=True,allocation_verified=True,
+         dual_t4_evidence=dict(provider_timeout_verified=False,allocation_verified=False,
            max_debit_multiplier=1,account=ACCOUNT,receipt_sha256=receipt,
            billing_rule=billing["rule"],billing_verified=True,billing_receipt_sha256=receipt))
     plan=canon(payload)
@@ -203,14 +209,17 @@ def run(gh):
             if r2.get("kernelSessionId",r2.get("kernel_session_id"))==sid and s2 in {"queued","running"}:
                 cancel=ApiCancelKernelSessionRequest()
                 cancel.kernel_session_id=sid
-                result=kcall("CancelKernelSession",cancel.to_dict())
-                require_stop_ack(result)
-                deadline=time.monotonic()+STOP
-                while time.monotonic()<deadline:
-                    s,_=status()
-                    if s in TERMINAL:
-                        return s
-                    time.sleep(3)
+                try:
+                    result=kcall("CancelKernelSession",cancel.to_dict())
+                    require_stop_ack(result)
+                    deadline=time.monotonic()+STOP
+                    while time.monotonic()<deadline:
+                        s,_=status()
+                        if s in TERMINAL:
+                            return s
+                        time.sleep(3)
+                except Exception:
+                    print("CANCEL_UNCONFIRMED_TRY_EXACT_DISPOSABLE_FALLBACK",flush=True)
         # Exact disposable version deletion only if provider metadata and source
         # prove this is the new single-version fixture, not an existing notebook.
         version=ApiGetKernelRequest()

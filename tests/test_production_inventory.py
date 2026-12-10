@@ -19,7 +19,7 @@ def setup(tmp_path, rows):
 
 def wav(sec,n=1,rate=24000):
     p=sec/"chunks"/f"{n:04d}.wav"
-    sf.write(str(p),np.zeros(rate//10,dtype="float32"),rate,subtype="FLOAT")
+    sf.write(str(p),np.full(rate//10,0.1,dtype="float32"),rate,subtype="FLOAT")
     return p
 
 
@@ -76,3 +76,11 @@ def test_wave_validation_rejects_wrong_rate_and_nonfinite(tmp_path):
     p=sec/"chunks"/"0001.wav"
     sf.write(str(p),np.full(2400,np.nan,dtype="float32"),24000,subtype="FLOAT")
     assert not wav_valid(p,100)
+
+
+def test_all_zero_audio_not_reusable(tmp_path):
+    sec=setup(tmp_path,[row()])
+    p=sec/"chunks"/"0001.wav"
+    sf.write(str(p),np.zeros(2400,dtype="float32"),24000,subtype="FLOAT")
+    assert not wav_valid(p,100)
+    assert inventory_section(sec,[row()])["counts"]=={"existing_needs_review":1}
