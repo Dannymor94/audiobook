@@ -1,0 +1,102 @@
+name: PROD-02 controller authentication read-only
+on:
+  push:
+    branches: [fix/kaggle-v041-safety]
+    paths: ['.github/workflows/prod02-controller-auth.yml']
+permissions: {}
+concurrency:
+  group: audiobook-controller-auth
+  cancel-in-progress: false
+jobs:
+  read-only:
+    if: github.repository == 'Dannymor94/audiobook' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify installation and narrow read token
+        env:
+          APP_KEY: ${{ secrets.GPU_CONTROLLER_PRIVATE_KEY }}
+        run: |
+          python - <<'PY'
+          import base64, json, os, subprocess, tempfile, time
+          from urllib.request import Request, build_opener, HTTPRedirectHandler
+          from urllib.error import HTTPError
+
+          class NoRedirect(HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  raise RuntimeError("REDIRECT_REFUSED")
+
+          opener = build_opener(NoRedirect())
+          def api(method, path, auth, payload=None):
+              req = Request(f"https://api.github.com{path}", method=method,
+                            data=None if payload is None else json.dumps(payload).encode(),
+                            headers={"Authorization": f"Bearer {auth}",
+                                     "Accept": "application/vnd.github+json",
+                                     "Content-Type": "application/json",
+                                     "X-GitHub-Api-Version": "2022-11-28",
+                                     "User-Agent": "audiobook-controller-read-only"})
+              with opener.open(req, timeout=15) as result:
+                  raw = result.read(1024 * 1024 + 1)
+                  if len(raw) > 1024 * 1024:
+                      raise RuntimeError("RESPONSE_TOO_LARGE")
+                  return json.loads(raw) if raw else {}
+
+          def enc(raw):
+              return base64.urlsafe_b64encode(raw).rstrip(b"=")
+          def obj(value):
+              return enc(json.dumps(value, separators=(",", ":")).encode())
+          key = os.environ.pop("APP_KEY", "")
+          if not key:
+              raise SystemExit("APP_KEY_MISSING")
+          now = int(time.time())
+          data = obj({"alg":"RS256","typ":"JWT"}) + b"." + obj(
+              {"iat":now-60,"exp":now+300,"iss":"6148101"})
+          with tempfile.TemporaryDirectory() as directory:
+              path = os.path.join(directory, "key.pem")
+              fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+              with os.fdopen(fd, "w") as stream:
+                  stream.write(key)
+              key = ""
+              signed = subprocess.run(["openssl","dgst","-sha256","-sign",path],
+                                      input=data,capture_output=True,timeout=10)
+              if signed.returncode:
+                  raise SystemExit("APP_KEY_INVALID")
+          jwt = (data + b"." + enc(signed.stdout)).decode("ascii")
+          token = None
+          stage = "installation"
+          try:
+              install = api("GET","/repos/Dannymor94/audiobook/installation",jwt)
+              if (install.get("app_id") != 6148101
+                  or install.get("account",{}).get("login","").lower() != "dannymor94"
+                  or install.get("repository_selection") != "selected"
+                  or install.get("permissions",{}).get("contents") != "write"
+                  or install.get("suspended_at") is not None):
+                  raise RuntimeError("INSTALLATION_SCOPE_MISMATCH")
+              stage = "token"
+              result = api("POST",f"/app/installations/{int(install['id'])}/access_tokens",jwt,
+                           {"repositories":["audiobook"],"permissions":{"contents":"read"}})
+              token = result["token"]
+              if result.get("permissions",{}).get("contents") != "read":
+                  raise RuntimeError("TOKEN_SCOPE_MISMATCH")
+              stage = "repository"
+              scoped = api("GET","/installation/repositories",token)
+              if scoped.get("total_count") != 1 or [
+                  row["full_name"].lower() for row in scoped["repositories"]
+              ] != ["dannymor94/audiobook"]:
+                  raise RuntimeError("REPOSITORY_SCOPE_MISMATCH")
+              stage = "journal"
+              journal = api("GET","/repos/Dannymor94/audiobook/contents/cloud/ledger/gpu-events.jsonl?ref=ops%2Fgpu-ledger",token)
+              if journal.get("sha") != "12f952c89c39ae1a354c7f84cca20bd350fcce7b":
+                  raise RuntimeError("JOURNAL_ANCHOR_CHANGED")
+              print("APP_AUTH_READ_ONLY_PASS; journal unchanged; GPU not authorized")
+          except HTTPError as exc:
+              raise SystemExit(f"AUTH_CHECK_FAILED stage={stage} HTTP={exc.code}") from None
+          except Exception:
+              raise SystemExit(f"AUTH_CHECK_FAILED stage={stage}") from None
+          finally:
+              if token:
+                  try:
+                      api("DELETE","/installation/token",token)
+                  except Exception:
+                      raise SystemExit("TOKEN_REVOCATION_FAILED") from None
+          PY
