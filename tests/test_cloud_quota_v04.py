@@ -247,3 +247,34 @@ def test_legacy_different_anchor_rejected():
     with pytest.raises(AdmissionBlocked,match="LEGACY_ANCHOR_REQUIRED"):
         prepare_legacy_cancellation(Snapshot("a"*40,legacy_snapshot().events),legacy_receipt(),
              verify=lambda r:True,now="2026-12-10T00:00:00+00:00")
+
+
+def test_canonical_cas_preserves_exact_historical_bytes():
+    from audiobook.cloud_controller import serialize
+    original=(Path(__file__).resolve().parents[1]/"cloud/ledger/gpu-events.jsonl").read_bytes()
+    api=FakeLedgerAPI()
+    api.raw=original
+    store=GitHubLedger(api,branch="canonical")
+    before=store.read()
+    receipt=legacy_receipt()
+    events=prepare_legacy_cancellation(before,receipt,verify=lambda r:r==receipt,
+                                      now="2026-12-10T00:00:00+00:00")
+    after=store.cas(before,events)
+    assert api.raw==original+serialize(events[2:])
+    assert after.events==events
+
+
+def test_canonical_cas_refuses_missing_final_newline():
+    original=(Path(__file__).resolve().parents[1]/"cloud/ledger/gpu-events.jsonl").read_bytes()
+    api=FakeLedgerAPI()
+    api.raw=original.rstrip(b"\n")
+    store=GitHubLedger(api,branch="canonical")
+    before=store.read()
+    _,tip=replay(before.events)
+    events=append_event(before.events,dict(at="2026-12-10T00:00:00+00:00",
+        key=KEY,state="UNKNOWN"),expected_tip=tip)
+    with pytest.raises(AdmissionBlocked,match="LEDGER_NEWLINE_REQUIRED"):
+        store.cas(before,events)
+    assert api.puts==0
+
+from audiobook.cloud_quota import append_event

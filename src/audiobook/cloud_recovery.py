@@ -34,7 +34,9 @@ def recovery_plan(snapshot, *, now):
         action = "VERIFY_OUTPUT_AND_ACCOUNTING"
     elif not ref:
         action = "RECONCILE_IDENTITY_NO_RESUBMIT"
-    elif job["state"] == "UNKNOWN" or intent is None:
+    elif any(e.get("observation")=="WATCHDOG_STOP_INTENT" for e in history):
+        action = "RECONCILE_STOP_CLAIM"
+    elif intent is None:
         action = "RECONCILE_EXACT_REMOTE"
     else:
         queue, runtime = job.get("max_queue_seconds"), job.get("timeout_seconds")
@@ -44,7 +46,8 @@ def recovery_plan(snapshot, *, now):
         first = next((timestamp(e["at"]) for e in history if e["state"] == "RUNNING"), None)
         deadline = min(start + timedelta(seconds=queue+runtime),
                        first + timedelta(seconds=runtime) if first else start+timedelta(seconds=queue))
-        action = "STOP_EXACT_REMOTE" if at >= deadline else "OBSERVE_EXACT_REMOTE"
+        action = "STOP_EXACT_REMOTE" if at >= deadline else (
+            "RECONCILE_EXACT_REMOTE" if job["state"]=="UNKNOWN" else "OBSERVE_EXACT_REMOTE")
     return {"action": action, "key": key, "remote_ref": ref, "state":job["state"],
             "revision":snapshot.revision, "tip":tip,
             "reserved_seconds":job["reserved_seconds"], "submission_authorized":False}

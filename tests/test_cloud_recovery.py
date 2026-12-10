@@ -43,7 +43,8 @@ def test_deadline_persisted_after_controller_restart():
 
 def test_unknown_is_not_terminal_even_after_deadline():
     p=recovery_plan(snap(),now=T3)
-    assert p["action"]=="RECONCILE_EXACT_REMOTE" and p["reserved_seconds"]==120
+    assert p["action"]=="STOP_EXACT_REMOTE" and p["reserved_seconds"]==120
+    assert p["submission_authorized"] is False
 
 def test_terminal_requires_authenticated_exact_receipt():
     s=snap()

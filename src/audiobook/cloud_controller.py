@@ -54,7 +54,7 @@ class GitHubLedger:
         self.branch = branch
         self.path = str(PurePosixPath("/repos/Dannymor94/audiobook/contents") / LEDGER)
 
-    def read(self):
+    def _read_bytes(self):
         obj = self.request("GET", self.path + "?" + urlencode({"ref": self.branch}))
         if obj.get("encoding") != "base64" or not SHA.fullmatch(obj.get("sha", "")):
             raise AdmissionBlocked("INVALID_LEDGER_RESPONSE")
@@ -64,13 +64,23 @@ class GitHubLedger:
             raise AdmissionBlocked("LEDGER_BLOB_MISMATCH")
         events = [json.loads(line) for line in raw.splitlines()]
         replay(events)
-        return Snapshot(obj["sha"], events)
+        return Snapshot(obj["sha"], events), raw
+
+    def read(self):
+        return self._read_bytes()[0]
 
     def cas(self, before, events):
         if len(events) <= len(before.events) or events[:len(before.events)] != before.events:
             raise AdmissionBlocked("APPEND_ONLY_REQUIRED")
         replay(events)
-        raw = serialize(events)
+        # Preserve the exact historical bytes, including whitespace and key order.
+        # Re-read against the same revision; the PUT still uses the original CAS.
+        current, prior = self._read_bytes()
+        if current != before:
+            raise AdmissionBlocked("LEDGER_CHANGED")
+        if prior and not prior.endswith(b"\n"):
+            raise AdmissionBlocked("LEDGER_NEWLINE_REQUIRED")
+        raw = prior + serialize(events[len(before.events):])
         expected = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
         result = self.request("PUT", self.path, {
             "branch": self.branch, "sha": before.revision,
@@ -79,8 +89,8 @@ class GitHubLedger:
         })
         if result.get("content", {}).get("sha") != expected:
             raise AdmissionBlocked("CAS_ACK_UNVERIFIED")
-        observed = self.read()
-        if observed.revision != expected or observed.events != events:
+        observed, actual = self._read_bytes()
+        if actual != raw or observed.revision != expected or observed.events != events:
             raise AdmissionBlocked("CAS_READBACK_MISMATCH")
         return observed
 

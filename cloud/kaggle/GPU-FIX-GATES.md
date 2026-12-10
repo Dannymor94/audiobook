@@ -67,3 +67,15 @@ credentials. The protected environment is not yet provisioned. Do not
 re-enable the GPU launcher or place secrets in an unprotected environment.
 Watchdog synthetic regression run 48590071289: 1017 passed, 3 deselected.
 Support follow-up for case 285446 sent; exact terminal receipt still pending.
+
+## GPU-FIX package 3: canonical writes and recovery escalation
+
+One shared GitHubLedger CAS now preserves historical raw bytes, verifies the
+prior revision before PUT and checks the exact appended bytes on readback.
+Removed duplicate CAS implementation from the disabled candidate.
+An overdue UNKNOWN with a durable remote identity may be stopped only on
+fresh authenticated active-session observations, and never by inferring an
+ID from a version. An existing durable stop claim is explicitly escalated
+for reconciliation, not retried. Missing stop acknowledgement remains
+ambiguous. This is a synthetic contract, not a deployed stop service.
+No changes to the operational ledger or credentials; no GPU launch.

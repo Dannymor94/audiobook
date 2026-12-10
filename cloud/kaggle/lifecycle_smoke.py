@@ -37,29 +37,6 @@ def blob(raw):
     return hashlib.sha1(b"blob "+str(len(raw)).encode()+b"\x00"+raw).hexdigest()
 
 
-class AppendLedger(GitHubLedger):
-    def cas(self,before,events):
-        if events[:len(before.events)] != before.events or len(events) <= len(before.events):
-            raise AdmissionBlocked("APPEND_ONLY_REQUIRED")
-        replay(events)
-        query = self.path+"?ref=ops%2Fgpu-ledger"
-        obj = self.request("GET",query)
-        raw = base64.b64decode("".join(obj["content"].split()),validate=True)
-        if blob(raw)!=before.revision or obj["sha"]!=before.revision or not raw.endswith(b"\n"):
-            raise AdmissionBlocked("LEDGER_CHANGED")
-        if [json.loads(l) for l in raw.splitlines()] != before.events:
-            raise AdmissionBlocked("LEDGER_CHANGED")
-        updated = raw+b"".join(canon(e)+b"\n" for e in events[len(before.events):])
-        ack = self.request("PUT",self.path,{"branch":BRANCH,"sha":before.revision,
-            "message":"GPU lifecycle: append controller events","content":base64.b64encode(updated).decode()})
-        if ack.get("content",{}).get("sha")!=blob(updated):
-            raise AdmissionBlocked("CAS_ACK_UNVERIFIED")
-        observed = self.read()
-        if observed.revision!=blob(updated) or observed.events!=events:
-            raise AdmissionBlocked("CAS_READBACK_MISMATCH")
-        return observed
-
-
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
         raise RuntimeError("KAGGLE_REDIRECT_REFUSED")
@@ -126,7 +103,7 @@ def _unqualified_candidate(gh):
         if method=="PUT" and path==BASE+"/contents/cloud/ledger/gpu-events.jsonl" and body.get("branch")==BRANCH:
             return gh(method,path,body)
         raise RuntimeError("LEDGER_TRANSPORT_SCOPE")
-    store=AppendLedger(ledger_only,branch=BRANCH)
+    store=GitHubLedger(ledger_only,branch=BRANCH)
     run_id=os.environ["GITHUB_RUN_ID"]
     if not re.fullmatch(r"[0-9]{6,20}",run_id):
         raise RuntimeError("RUN_ID_INVALID")

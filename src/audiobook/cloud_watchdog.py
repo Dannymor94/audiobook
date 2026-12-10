@@ -34,7 +34,7 @@ def tick(store, *, observe, stop, verify_observation, verify_terminal, clock):
     state=observation.get("state")
     if state in TERMINAL_OBS:
         receipt=observation.get("terminal_receipt")
-        if not receipt:
+        if not isinstance(receipt,dict) or not receipt:
             return "TERMINAL_ACCOUNTING_PENDING_HOLD"
         if receipt.get("key")!=key or receipt.get("remote_ref")!=ref:
             return "TERMINAL_IDENTITY_MISMATCH_HOLD"
@@ -51,8 +51,11 @@ def tick(store, *, observe, stop, verify_observation, verify_terminal, clock):
         return "TERMINAL_RECONCILED"
     if state not in {"QUEUED","RUNNING"}:
         return "AMBIGUOUS_HOLD"
+    if action=="RECONCILE_STOP_CLAIM":
+        # A crash after claiming may have happened before or after the call.
+        # Require explicit operator/provider reconciliation; do not silently retry.
+        return "STOP_ALREADY_CLAIMED_HOLD"
     if action!="STOP_EXACT_REMOTE":
-        # UNKNOWN is deliberately reconciled rather than blindly cancelled.
         return "OBSERVE_ONLY_HOLD"
     sid=observation.get("session_id")
     if type(sid) is not int or sid<=1:
@@ -82,7 +85,9 @@ def tick(store, *, observe, stop, verify_observation, verify_terminal, clock):
             or final.get("session_id")!=sid or final.get("state") not in {"QUEUED","RUNNING"}
             or verify_observation(final) is not True):
             return "STOP_CLAIMED_IDENTITY_UNCERTAIN_HOLD"
-        stop(ref,sid)
+        result=stop(ref,sid)
+        if result != "accepted_unverified":
+            return "STOP_OUTCOME_UNKNOWN_HOLD"
     except Exception:
         return "STOP_OUTCOME_UNKNOWN_HOLD"
     # An acknowledged stop is not terminal or accounting evidence.

@@ -28,7 +28,7 @@ def active(**kw):
 
 def invoke(store,observe=None,stop=None,now=T3,verify=None,terminal=None):
     return tick(store,observe=observe or (lambda ref:active()),
-        stop=stop or (lambda ref,sid:None),verify_observation=verify or (lambda o:True),
+        stop=stop or (lambda ref,sid:"accepted_unverified"),verify_observation=verify or (lambda o:True),
         verify_terminal=terminal or (lambda r:True),clock=lambda:now)
 
 
@@ -39,9 +39,10 @@ def test_launcher_lost_expired_job_stop_claimed_before_call():
         assert store.s.events[-1]["observation"]==STOP_INTENT
         assert replay(store.s.events)[0][KEY]["state"]=="UNKNOWN"
         calls.append((ref,sid))
+        return "accepted_unverified"
     assert invoke(store,stop=stop)=="STOP_REQUESTED_HOLD"
     assert calls==[(REF,1234)]
-    assert invoke(store,stop=stop)=="OBSERVE_ONLY_HOLD"
+    assert invoke(store,stop=stop)=="STOP_ALREADY_CLAIMED_HOLD"
     assert calls==[(REF,1234)]
 
 
@@ -64,7 +65,7 @@ def test_lost_stop_response_retains_hold_and_never_repeats():
     def stop(*args):
         raise TimeoutError()
     assert invoke(store,stop=stop)=="STOP_OUTCOME_UNKNOWN_HOLD"
-    assert invoke(store,stop=lambda *a:pytest.fail("repeated"))=="OBSERVE_ONLY_HOLD"
+    assert invoke(store,stop=lambda *a:pytest.fail("repeated"))=="STOP_ALREADY_CLAIMED_HOLD"
 
 
 @pytest.mark.parametrize("o",[None,{},active(remote_ref="other/notebook/1"),active(state="UNKNOWN")])
@@ -123,4 +124,26 @@ def test_observer_down_retains_hold():
     def observe(ref):
         raise TimeoutError()
     assert invoke(store,observe=observe)=="OBSERVATION_UNAVAILABLE_HOLD"
+    assert store.writes==0
+
+
+def test_expired_unknown_can_stop_only_on_fresh_exact_identity():
+    store=Store(snap())
+    calls=[]
+    def stop(ref,sid):
+        calls.append((ref,sid))
+        return "accepted_unverified"
+    assert invoke(store,stop=stop)=="STOP_REQUESTED_HOLD"
+    assert calls==[(REF,1234)]
+
+
+def test_claim_without_ack_does_not_claim_success():
+    store=Store(snap("SUBMITTED"))
+    assert invoke(store,stop=lambda ref,sid:None)=="STOP_OUTCOME_UNKNOWN_HOLD"
+    assert invoke(store)=="STOP_ALREADY_CLAIMED_HOLD"
+
+
+def test_invalid_terminal_receipt_preserves_hold():
+    store=Store(snap())
+    assert invoke(store,observe=lambda r:active(state="CANCELLED",terminal_receipt="invalid"))=="TERMINAL_ACCOUNTING_PENDING_HOLD"
     assert store.writes==0
