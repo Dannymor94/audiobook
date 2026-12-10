@@ -54,3 +54,7 @@ This is sufficient provider evidence to prepare a scoped CANCELLED reconciliatio
 6. Measure effective RTF including overhead and retries; schedule within available free budget, reserve and reset boundaries. Fall back only to qualified free resources, not billing.
 
 Status at this handoff: provider reply obtained; protected journal unchanged, writer and live adapter not yet qualified. GPU remains NO GO until gates pass. No render, quota debit, author data transfer, or ruleset modification performed by this documentation change.
+
+## PROD-02 reconciliation result, 2026-12-10
+
+Owner provisioned dedicated GitHub App 6148101 (Audiobook GPU Controller), installed only on audiobook. Read-only auth run 48528211497 succeeded with repository-scoped token and revocation. The owner added only this app to writers rule 29003996; immutable rule 29001892 remains active with no bypass. One-shot reconciliation 48528856253 succeeded, exact append with CAS and readback. Canonical head c9cb0142758554d1cb7321317cba855230f66919; journal blob 9431b459b41197bdfd636d11254244cf714d5160. The historical job is CANCELLED, original two entries preserved. Original support email remains private. Do not retry the reconciliation workflow. Current gate stays NO GO until a verified provider adapter and runtime qualify. The App credential is repository-scoped, not inherently file-scoped; future writer code must enforce exact ledger path and protect secret-bearing workflows.

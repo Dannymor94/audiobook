@@ -74,3 +74,34 @@ def test_public_observation_rejects_visible_bypass():
     get,_=fixture_api(lambda r:r.update(bypass_actors=[{"actor_id":1}]))
     with pytest.raises(AdmissionBlocked,match="RULESET_MISMATCH"):
         inspect_frozen_gate(get,public_observation=True)
+
+
+def test_exact_dedicated_writer_is_still_read_only():
+    def dedicated(rule):
+        if rule["id"] == WRITERS_ID:
+            rule["bypass_actors"] = [{"actor_id":6148101,"actor_type":"Integration","bypass_mode":"always"}]
+    get,calls=fixture_api(dedicated)
+    result=inspect_frozen_gate(get,dedicated_writer=True)
+    assert result["writer_configured"] and not result["execution_enabled"]
+    assert "LIVE_PROVIDER_ADAPTER_DISABLED" in result["blockers"]
+    assert all(method=="GET" for method,_ in calls)
+    with pytest.raises(AdmissionBlocked,match="RULESET_MISMATCH"):
+        inspect_frozen_gate(get)
+
+
+def test_dedicated_writer_rejects_any_extra_bypass():
+    def extra(rule):
+        if rule["id"] == WRITERS_ID:
+            rule["bypass_actors"] = [
+                {"actor_id":6148101,"actor_type":"Integration","bypass_mode":"always"},
+                {"actor_id":1,"actor_type":"RepositoryRole","bypass_mode":"always"}]
+    get,_=fixture_api(extra)
+    with pytest.raises(AdmissionBlocked,match="RULESET_MISMATCH"):
+        inspect_frozen_gate(get,dedicated_writer=True)
+
+
+def test_hidden_dedicated_writer_is_not_verified():
+    get,_=fixture_api(lambda r:r.pop("bypass_actors"))
+    result=inspect_frozen_gate(get,dedicated_writer=True,public_observation=True)
+    assert not result["writer_configured"] and not result["rules_verified"]
+    assert not result["execution_enabled"]
