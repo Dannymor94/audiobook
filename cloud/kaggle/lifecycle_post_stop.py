@@ -30,6 +30,36 @@ def main():
                             "status":raw.get("status"),"metadata_present":bool(raw.get("metadata"))}
     p=subprocess.run(["kaggle","kernels","status",ref],capture_output=True,timeout=25,text=True)
     result["cli_status_exit_code"]=p.returncode
+    # Existing CPU notebook is a positive control for the same status route.
+    # No new notebook, execution, deletion or credential output.
+    from kagglesdk.kernels.types.kernels_api_service import ApiGetKernelSessionStatusResponse
+    control_ref=f"{ACCOUNT}/notebook8d772c45a8/1"
+    req=ApiGetKernelSessionStatusRequest()
+    req.user_name=ACCOUNT
+    req.kernel_slug="notebook8d772c45a8"
+    req.version_label=api._kernel_version_label("1")
+    control={}
+    try:
+        raw=kcall("GetKernelSessionStatus",req.to_dict())
+        control["http_status"]=200
+        control["status_present"]="status" in raw
+        control["known_fields_present"]=[k for k in ("status","failureMessage","failure_message","kernelSessionId","kernel_session_id") if k in raw]
+        control["wire_status_type"]=type(raw.get("status")).__name__
+        try:
+            state=str(ApiGetKernelSessionStatusResponse.from_dict(raw).status).split(".")[-1].lower().replace("_","")
+            control["parsed_state"]=state if state in {"queued","running","complete","error","cancelacknowledged","cancelrequested","unknown"} else "unrecognized"
+        except Exception as exc:
+            control["parse_error"]=type(exc).__name__
+    except HTTPError as exc:
+        control["http_status"]=exc.code
+    except Exception as exc:
+        control["error_type"]=type(exc).__name__
+    try:
+        state=str(api.kernels_status(control_ref).status).split(".")[-1].lower().replace("_","")
+        control["sdk_state"]=state if state in {"queued","running","complete","error","cancelacknowledged","cancelrequested","unknown"} else "unrecognized"
+    except Exception as exc:
+        control["sdk_error"]=type(exc).__name__
+    result["cpu_status_control"]=control
     # Redact raw response; never expose tokens or private details.
     print("POST_STOP_EVIDENCE",json.dumps(result,sort_keys=True),flush=True)
 

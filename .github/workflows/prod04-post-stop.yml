@@ -1,4 +1,4 @@
-name: PROD-04 exact lifecycle post-stop probe
+name: PROD-04 lightweight status and quota recheck
 on:
   push:
     branches: [fix/kaggle-v041-safety]
