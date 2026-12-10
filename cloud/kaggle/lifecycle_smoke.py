@@ -15,6 +15,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from audiobook.cloud_controller import GitHubLedger, reserve_intent, AdmissionBlocked
 from audiobook.cloud_quota import append_event, event_hash, replay, admit
 from audiobook.cloud_gate import inspect_frozen_gate, BRANCH, BASE
+from audiobook.cloud_status import observe, next_action, TERMINAL
 
 ACCOUNT = "dannymorozov"
 TIMEOUT = 120
@@ -22,7 +23,6 @@ QUEUE = 90
 RUNNING = 60
 STOP = 30
 MODEL = hashlib.sha256(b"no-model-gpu-lifecycle-v1").hexdigest()
-TERMINAL = {"complete", "error", "cancelacknowledged"}
 
 
 def now():
@@ -105,7 +105,7 @@ def transition(store,key,state,**kw):
 def run(gh):
     from kaggle.api.kaggle_api_extended import KaggleApi
     from kagglesdk.kernels.types.kernels_api_service import (
-        ApiSaveKernelRequest, ApiGetKernelSessionStatusRequest, ApiGetKernelSessionStatusResponse,
+        ApiSaveKernelRequest, ApiGetKernelSessionStatusRequest,
         ApiGetKernelRequest, ApiDeleteKernelRequest, ApiCancelKernelSessionRequest)
     api=KaggleApi()
     api.authenticate()
@@ -189,11 +189,7 @@ def run(gh):
     # Match the exact version syntax used by the pinned official client.
     status_req.version_label=api._kernel_version_label("1")
     def status():
-        raw=kcall("GetKernelSessionStatus",status_req.to_dict())
-        if "status" not in raw:
-            raise RuntimeError("STATUS_MISSING")
-        state=str(ApiGetKernelSessionStatusResponse.from_dict(raw).status).split(".")[-1].lower().replace("_","")
-        return state,raw
+        return observe(lambda:kcall("GetKernelSessionStatus",status_req.to_dict()))
     def stop():
         # Cancel only a provider-exposed exact session ID; never infer from version.
         state,raw=status()
@@ -236,6 +232,13 @@ def run(gh):
         # Deletion alone is not a terminal observation. Keep hold until reconciled.
         return "unknown"
     state="unknown"
+    stop_attempted=False
+    def stop_once():
+        nonlocal stop_attempted
+        if stop_attempted:
+            return "unknown"
+        stop_attempted=True
+        return stop()
     try:
         pushed=kcall("SaveKernel",payload)
         if (pushed.get("error") or pushed.get("versionNumber",pushed.get("version_number"))!=1):
@@ -252,22 +255,23 @@ def run(gh):
             print("REMOTE_STATE",state,round(time.monotonic()-started,1),flush=True)
             if state in TERMINAL:
                 break
-            if state not in {"queued","running"}:
-                raise RuntimeError("UNKNOWN_REMOTE_STATE")
-            if state!=last:
+            elapsed=time.monotonic()-started
+            if state=="running" and first_running is None:
+                first_running=elapsed
+            # Explicit running cannot regress to queued in the durable ledger.
+            if state in {"queued","running"} and state!=last and not (last=="running" and state=="queued"):
                 transition(store,key,state.upper(),remote_ref=ref)
                 last=state
-            if state=="running" and first_running is None:
-                first_running=time.monotonic()
-            if ((first_running is None and time.monotonic()-started>=QUEUE)
-                 or (first_running is not None and time.monotonic()-first_running>=RUNNING)):
-                state=stop()
+            # An empty response is ambiguous, not a reason to delete immediately.
+            if next_action(state,elapsed,first_running_at=first_running,
+                           queue_limit=QUEUE,running_limit=RUNNING)=="stop":
+                state=stop_once()
                 break
-            time.sleep(3)
+            time.sleep(min(3,max(0,QUEUE-elapsed) if first_running is None else max(0,RUNNING-(elapsed-first_running))))
     except Exception:
         print("SUBMISSION_OR_OBSERVATION_FAILED; exact stop attempted",ref,flush=True)
         try:
-            state=stop()
+            state=stop_once()
         except Exception:
             state="unknown"
     snap=store.read()
