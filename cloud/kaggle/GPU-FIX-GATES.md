@@ -42,3 +42,15 @@ failure domain from launcher, with exact identity and bounded retries,
 durable leases, provider timeout and no automatic submission. Stop and
 reconcile even if launcher or CI disappears; do not claim independent
 coverage before an interruption drill succeeds.
+
+## Watchdog stop contract
+
+`audiobook.cloud_watchdog.tick` is a dependency-injected independent worker tick.
+It reads a durable snapshot, verifies exact provider identity, CAS-claims a
+single stop attempt before cancelling, and keeps the hold on acknowledgement
+or ambiguity. It has no submit or delete operation. It verifies the session
+again after claiming. A lost stop response cannot cause automatic repetition.
+A terminal receipt must separately verify exact identity, state and settled
+accounting. Existing UNKNOWN jobs require reconciliation rather than blind
+cancellation. Synthetic interruption and failure tests accompany this module.
+A live authenticated adapter and separate deployment are still required.
