@@ -36,3 +36,16 @@ def next_action(state, elapsed, *, first_running_at=None, queue_limit=90,
     if first_running_at is not None:
         return "stop" if elapsed-first_running_at >= running_limit else "poll"
     return "stop" if elapsed >= queue_limit else "poll"
+
+
+def require_stop_ack(raw):
+    """HTTP 200 is not success if the provider reports a logical error."""
+    if not isinstance(raw, dict):
+        raise RuntimeError("STOP_ACK_INVALID")
+    for key in ("errorMessage", "error_message", "error"):
+        if key in raw and raw[key] not in (None, ""):
+            raise RuntimeError("STOP_REJECTED")
+    if "code" in raw and (type(raw["code"]) is not int or raw["code"] >= 400):
+        raise RuntimeError("STOP_REJECTED")
+    # Accepted request only; never proof of a terminal worker.
+    return "accepted_unverified"

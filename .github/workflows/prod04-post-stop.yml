@@ -1,4 +1,4 @@
-name: PROD-04 lightweight status and quota recheck
+name: PROD-04 final read-only status and quota recheck
 on:
   push:
     branches: [fix/kaggle-v041-safety]

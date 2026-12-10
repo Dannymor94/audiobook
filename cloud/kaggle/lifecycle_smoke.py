@@ -15,7 +15,7 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 from audiobook.cloud_controller import GitHubLedger, reserve_intent, AdmissionBlocked
 from audiobook.cloud_quota import append_event, event_hash, replay, admit
 from audiobook.cloud_gate import inspect_frozen_gate, BRANCH, BASE
-from audiobook.cloud_status import observe, next_action, TERMINAL
+from audiobook.cloud_status import observe, next_action, TERMINAL, require_stop_ack
 
 ACCOUNT = "dannymorozov"
 TIMEOUT = 120
@@ -204,8 +204,7 @@ def run(gh):
                 cancel=ApiCancelKernelSessionRequest()
                 cancel.kernel_session_id=sid
                 result=kcall("CancelKernelSession",cancel.to_dict())
-                if result.get("errorMessage") or result.get("error_message"):
-                    raise RuntimeError("CANCEL_REJECTED")
+                require_stop_ack(result)
                 deadline=time.monotonic()+STOP
                 while time.monotonic()<deadline:
                     s,_=status()
@@ -227,7 +226,7 @@ def run(gh):
         delete=ApiDeleteKernelRequest()
         delete.user_name=ACCOUNT
         delete.kernel_slug=slug
-        kcall("DeleteKernel",delete.to_dict())
+        require_stop_ack(kcall("DeleteKernel",delete.to_dict()))
         print("EXACT_DISPOSABLE_DELETE_ACK_STOP_UNVERIFIED",ref,flush=True)
         # Deletion alone is not a terminal observation. Keep hold until reconciled.
         return "unknown"

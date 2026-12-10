@@ -1,6 +1,6 @@
 from urllib.error import HTTPError, URLError
 import pytest
-from audiobook.cloud_status import parse_status, observe, next_action
+from audiobook.cloud_status import parse_status, observe, next_action, require_stop_ack
 
 
 @pytest.mark.parametrize("raw", [{},None,[],{"status":None},{"status":0},{"status":False},
@@ -47,3 +47,15 @@ def test_empty_to_running_to_complete():
     assert states==["unknown","running","complete"]
     assert [next_action(state,t,first_running_at=3 if t>=3 else None)
             for state,t in zip(states,[0,3,6])]==["poll","poll","terminal"]
+
+
+@pytest.mark.parametrize("raw",[{},{"errorMessage":""},{"error_message":None}])
+def test_stop_ack_is_not_terminal(raw):
+    assert require_stop_ack(raw)=="accepted_unverified"
+
+
+@pytest.mark.parametrize("raw",[None,[],{"errorMessage":"denied"},{"error_message":"denied"},
+    {"error":"failed"},{"code":403},{"code":"200"},{"errorMessage":False}])
+def test_stop_ack_rejects_logical_errors(raw):
+    with pytest.raises(RuntimeError,match="STOP_"):
+        require_stop_ack(raw)

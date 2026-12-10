@@ -62,3 +62,7 @@ Owner provisioned dedicated GitHub App 6148101 (Audiobook GPU Controller), insta
 ## PROD-04 status handling correction
 
 The exact test notebook was deleted after a missing status response; deletion acknowledgement and repeat quota 30/30h are recorded in issue #26. Raw CPU control returned HTTP 200 without status; SDK reports default QUEUED. Treat missing, unsupported or transport-error responses as UNKNOWN, never terminal. Retry read-only observations within a fixed 90s queue budget, 60s from observed RUNNING, and 150s absolute budget; keep 120s requested provider timeout and 35s compute watchdog. No reset of deadline or duplicate delete. Persist results then exit immediately; download/QA on CPU only. Previous job remains UNKNOWN until independent terminal/accounting evidence; no new GPU launch from this change. Numeric status encoding is deliberately unqualified and remains UNKNOWN.
+
+### Stop acknowledgement hardening
+
+Review found DeleteKernel may return HTTP 200 with a logical error field (ApiDeleteKernelResponse.error_message). The original test did not inspect that field; its logged deletion acknowledgement is insufficient as a definitive terminal receipt. Both cancellation and deletion now reject malformed or error-bearing replies; accepted replies are still not terminal proof. Request exact-job confirmation from Kaggle support before release of the 120-second hold. No new GPU submission. CI for status correction: run 48550176975, 972 passed, 3 deselected.
