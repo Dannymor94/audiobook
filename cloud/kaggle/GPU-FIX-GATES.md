@@ -1,0 +1,44 @@
+# GPU-FIX operating gates
+
+Status: no new GPU launch. The production entry point is fail-closed.
+
+| Gate | Requirement | Evidence |
+| --- | --- | --- |
+| 1 | Exact terminal and final accounting for gpu-stop-48532221601 | Pending provider response (case 285446) |
+| 2 | Provider timeout 120s and accelerator allocation independently verified | Pending provider / runtime evidence |
+| 3 | Secrets confined to a protected Actions environment or dedicated local service | Owner action required |
+| 4 | Independent watchdog able to stop exact job after loss of launcher | Read-only diagnostic implemented; live stop route and deployment pending |
+| 5 | Fault-injection integration tests | Pending |
+| 6 | START/COMPUTE/STOP public synthetic fixture with receipt and settled usage | Pending |
+
+## Credential setup (owner)
+
+The current repository-level GPU_CONTROLLER_PRIVATE_KEY and KAGGLE_API_TOKEN
+are broad credentials. Do not copy their values into issues, chats, logs or
+source. Disable unused secret-bearing workflows and remove repository-level
+credentials until a protected writer is ready. Rotate any previously exposed
+keys. Before enabling a new workflow, configure a dedicated protected
+environment with exact allowed protected ref, required owner approval if
+available, no self-approval if available, and no secret fallback. Pin actions
+and dependencies. Dedicated app bypass must remain confined to the writers
+rule; immutable history rule must have no bypass. GitHub App contents write
+permission is repository-wide even with an exact code-level path allowlist.
+
+## Independent recovery diagnosis
+
+Run on a separate CPU process, without secrets:
+
+    PYTHONPATH=src python3 -m audiobook.cloud_watchdog_probe
+
+This is a read-only one-shot diagnostic, not yet a deployed watchdog or an
+automatic stopper. It reads the live canonical journal and emits an exact
+recovery decision. Missing status, a 403 after deletion, stale quota, or
+elapsed time alone are not terminal evidence. A trusted verifier must
+authenticate exact receipt and accounting; append using canonical CAS.
+Do not start a new job on an UNKNOWN hold, even after quota reset.
+
+For future production, independent stop worker must be on a different
+failure domain from launcher, with exact identity and bounded retries,
+durable leases, provider timeout and no automatic submission. Stop and
+reconcile even if launcher or CI disappears; do not claim independent
+coverage before an interruption drill succeeds.

@@ -1,0 +1,16 @@
+name: GPU-FIX independent recovery diagnosis
+on:
+  push:
+    branches: [fix/kaggle-v041-safety]
+    paths: ['.github/workflows/gpu-fix-watchdog-probe.yml']
+permissions:
+  contents: read
+jobs:
+  read-only:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: PYTHONPATH=src python3 -m audiobook.cloud_watchdog_probe
