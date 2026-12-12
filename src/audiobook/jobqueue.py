@@ -606,8 +606,9 @@ def _drain(root: Path | None, runner: Runner | None, poll: float,
         # In guarded research mode, never infer tree quiescence from a dead
         # direct PID. Keep the durable running record for operator review.
         from audiobook import process_guard
-        if process_guard.enabled() and any(
-                _read_json(p).get("status")=="running" for p in pending.glob("*.json")):
+        if any(j.get("status")=="running" and
+               (process_guard.enabled() or j.get("process_guard_v1") is True)
+               for j in (_read_json(p) for p in pending.glob("*.json"))):
             say("PROCESS_GUARD_RECOVERY_HOLD: running records require local review")
             return _DrainResult(1,0,0,drained=False)
         # The lock is ours, so a job still marked running belongs to a dead
@@ -630,6 +631,9 @@ def _drain(root: Path | None, runner: Runner | None, poll: float,
                 break
             path = pending / f"{job['id']}.json"
             job.update(status="running", started=_now())
+            guarded = process_guard.enabled()
+            if guarded:
+                job["process_guard_v1"] = True
             _write_json(path, job)
             say(f"{job['id']}: {' '.join(job['args'])}")
             log_path = logs / f"{job['id']}.log"
@@ -644,13 +648,20 @@ def _drain(root: Path | None, runner: Runner | None, poll: float,
                 else:
                     code = int(runner(job, log_path))
             except Exception as e:  # noqa: BLE001
-                if process_guard.enabled():
+                if guarded:
                     # Preserve the running marker, including any durable PID.
                     # Never move to the next task after a supervision failure.
                     say("PROCESS_GUARD_RUN_HOLD: running record retained")
                     return _DrainResult(1,n_done,failed+1,drained=False)
                 code = -1
                 job["error"] = f"{type(e).__name__}: {e}"
+            if guarded and code != 0:
+                # The direct child exiting does not establish descendant quiescence.
+                # Preserve a durable hold, even if next launch disables the flag.
+                job["guard_exit_code"] = code
+                _write_json(path, job)
+                say("PROCESS_GUARD_EXIT_HOLD: running record retained")
+                return _DrainResult(1,n_done,failed+1,drained=False)
             job.update(exit_code=code, status="done" if code == 0 else "failed", finished=_now())
             _finish(job, path, done)
             if code != 0:

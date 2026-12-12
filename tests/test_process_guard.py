@@ -95,3 +95,24 @@ def test_guarded_runner_exception_keeps_running_marker(tmp_path,monkeypatch):
     assert ran==[job["id"]]
     path=root/"pending"/(job["id"]+".json")
     assert json.loads(path.read_text())["status"]=="running"
+
+
+def test_guarded_hold_persists_across_mode_change(tmp_path,monkeypatch):
+    monkeypatch.setenv(pg.ENV,"1")
+    root=tmp_path/"queue"
+    job=jq.add_job(["probe","--max","1"],root)
+    jq.add_job(["probe","--max","2"],root)
+    ran=[]
+    def runner(job,log):
+        ran.append(job["id"])
+        return 2
+    assert jq.run_worker(root,runner,say=lambda s:None)==1
+    path=root/"pending"/(job["id"]+".json")
+    before=path.read_bytes()
+    row=json.loads(before)
+    assert row["status"]=="running" and row["process_guard_v1"] is True
+    assert row["guard_exit_code"]==2
+    monkeypatch.delenv(pg.ENV)
+    assert jq.run_worker(root,runner,alive=lambda pid:False,requeue_interrupted=True,
+                         say=lambda s:None)==1
+    assert path.read_bytes()==before and ran==[job["id"]]
