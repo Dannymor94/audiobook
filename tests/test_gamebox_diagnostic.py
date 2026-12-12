@@ -87,7 +87,7 @@ def test_no_expected_inventory_keeps_hold(tmp_path,monkeypatch):
 def test_queue_change_disallows_complete_report(tmp_path,monkeypatch):
     setup(tmp_path,monkeypatch)
     stub_checks(monkeypatch)
-    observations=iter([{},{"pending":1}])
+    observations=iter([{},{},{"pending":1}])
     monkeypatch.setattr(d,"queue_audit",lambda *a:next(observations))
     r=d.run(expected_sections=["01_fixture"])
     assert "QUEUE_CHANGED_DURING_DIAGNOSTIC" in r["blockers"]
@@ -106,3 +106,28 @@ def test_lock_change_on_exit_never_completes(tmp_path,monkeypatch):
     r=d.run(expected_sections=["01_fixture"])
     assert "LOCK_IDENTITY_CHANGED" in r["blockers"]
     assert not r["diagnostic_complete"] and r["state"]=="hold"
+
+
+def test_queue_same_count_content_change_holds(tmp_path,monkeypatch):
+    out=setup(tmp_path,monkeypatch)
+    stub_checks(monkeypatch)
+    done=out/"queue"/"done"
+    done.mkdir()
+    job=done/"a.json"
+    job.write_text('{"status":"done","exit_code":0}')
+    def mutate(*a):
+        job.write_text('{"status":"done","exit_code":1}')
+        return {"context_sha256":"a"*64}
+    monkeypatch.setattr(d.gc,"capture",mutate)
+    r=d.run(expected_sections=["01_fixture"])
+    assert "QUEUE_CHANGED_DURING_DIAGNOSTIC" in r["blockers"]
+    assert not r["diagnostic_complete"]
+
+
+def test_transaction_review_blocks_candidate(tmp_path,monkeypatch):
+    setup(tmp_path,monkeypatch)
+    stub_checks(monkeypatch)
+    from audiobook import render_transaction as rt
+    monkeypatch.setattr(rt,"evidence_audit",lambda *a:{"review_required":True})
+    r=d.run(expected_sections=["01_fixture"])
+    assert "TRANSACTION_EVIDENCE_REVIEW" in r["blockers"] and r["state"]=="hold"

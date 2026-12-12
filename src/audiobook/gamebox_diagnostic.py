@@ -6,6 +6,7 @@ the lock, bypasses it via environment, or starts a process to render.
 from __future__ import annotations
 
 import argparse
+import hashlib
 from contextlib import contextmanager
 import json
 import os
@@ -62,6 +63,35 @@ def diagnostic_lock(out):
         os.close(fd)
 
 
+def queue_snapshot(root):
+    """Private exact-byte snapshot; never include names or digests in reports."""
+    if root.is_symlink() or not root.is_dir():
+        raise Hold("UNSAFE_QUEUE_PATH")
+    result={}
+    for folder in ("pending","done"):
+        directory=root/folder
+        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+            raise Hold("UNSAFE_QUEUE_PATH")
+        if not directory.exists():
+            result[folder]=None
+            continue
+        records={}
+        for path in sorted(directory.iterdir()):
+            info=path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_size>16*1024**2:
+                raise Hold("UNSAFE_QUEUE_RECORD")
+            if path.suffix not in (".json",".tmp"):
+                raise Hold("UNKNOWN_QUEUE_RECORD")
+            raw=path.read_bytes()
+            after=path.lstat()
+            if (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns)!=(
+                    after.st_dev,after.st_ino,after.st_size,after.st_mtime_ns):
+                raise Hold("QUEUE_CHANGED_DURING_DIAGNOSTIC")
+            records[path.name]=hashlib.sha256(raw).hexdigest()
+        result[folder]=records
+    return result
+
+
 def report_base():
     return dict(policy=POLICY,state="hold",checks={},blockers=[],
                 diagnostic_complete=False,render_authorized=False,
@@ -85,6 +115,9 @@ def run(*,workers=1,expected_sections=None,remaining_audio_bytes=None):
             checks["queue"]=before
             if any(before.get(k,0) for k in QUEUE_HOLDS):
                 raise Hold("QUEUE_REVIEW_REQUIRED")
+            queue_bytes=queue_snapshot(paths.OUT/"queue")
+            if queue_audit(paths.OUT/"queue")!=before:
+                raise Hold("QUEUE_CHANGED_DURING_DIAGNOSTIC")
             stage="configuration"
             from audiobook.__main__ import load_config
             config=load_config()
@@ -115,9 +148,16 @@ def run(*,workers=1,expected_sections=None,remaining_audio_bytes=None):
             verify_lock()
             stage="context"
             checks["context"]=gc.capture(config,workers)
+            stage="transactions"
+            from audiobook.render_transaction import evidence_audit
+            checks["transaction_evidence"]=evidence_audit(
+                paths.OUT/"sections",checks["context"]["context_sha256"])
+            if checks["transaction_evidence"]["review_required"]:
+                blockers.append("TRANSACTION_EVIDENCE_REVIEW")
             stage="final_consistency"
             verify_lock()
-            if queue_audit(paths.OUT/"queue")!=before:
+            if (queue_audit(paths.OUT/"queue")!=before
+                    or queue_snapshot(paths.OUT/"queue")!=queue_bytes):
                 raise Hold("QUEUE_CHANGED_DURING_DIAGNOSTIC")
         # Only complete after the lock context's final identity verification.
         report["diagnostic_complete"]=True

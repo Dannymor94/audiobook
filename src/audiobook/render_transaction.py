@@ -294,3 +294,73 @@ def verify_completed(chunks,row,context_sha256):
             or not validate_bytes(tx/"audio.wav",receipt)):
         raise ValueError("COMPLETED_TRANSACTION_BYTES_HOLD")
     return True
+
+
+def evidence_audit(sections,context_sha256):
+    """Inspect retained receipts and manifest references; never promote/delete.
+
+    Count completed receipts only after checking both WAV copies. Every staged,
+    orphaned or ambiguous record is a hold for local operator review.
+    """
+    from collections import Counter
+    totals=Counter()
+    fields={"transaction_receipt_sha256","transaction_context_sha256","transaction_wav_sha256"}
+    if sections.is_symlink() or (sections.exists() and not sections.is_dir()):
+        totals["invalid_path"]+=1
+    elif sections.is_dir():
+        for sec in sections.iterdir():
+            if sec.is_symlink() or not sec.is_dir():
+                totals["invalid_path"]+=1
+                continue
+            chunks=sec/"chunks"
+            if chunks.is_symlink() or (chunks.exists() and not chunks.is_dir()):
+                totals["invalid_path"]+=1
+                continue
+            tx=chunks/".render-transactions-v1"
+            if tx.is_symlink() or (tx.exists() and not tx.is_dir()):
+                totals["invalid_path"]+=1
+                continue
+            manifest=sec/"manifest.jsonl"
+            # Inspect metadata even if transaction directory was lost.
+            if not manifest.exists() and not manifest.is_symlink() and not tx.exists():
+                continue
+            try:
+                if manifest.is_symlink() or not manifest.is_file() or manifest.stat().st_size>64*1024**2:
+                    raise ValueError("INVALID_MANIFEST")
+                raw=manifest.read_bytes()
+                rows=[json.loads(line) for line in raw.splitlines() if line.strip()]
+                by_id={}
+                for row in rows:
+                    cid=row["id"]
+                    if not CID.fullmatch(cid) or cid in by_id:
+                        raise ValueError("INVALID_ID")
+                    by_id[cid]=row
+                children={p.name:p for p in tx.iterdir()} if tx.exists() else {}
+                for cid in set(children)|{cid for cid,row in by_id.items() if fields.intersection(row)}:
+                    row=by_id.get(cid)
+                    child=children.get(cid)
+                    if row is None:
+                        totals["orphan_transaction"]+=1
+                        continue
+                    if (child is None or child.is_symlink() or not child.is_dir()
+                            or {p.name for p in child.iterdir()}!={"audio.wav","receipt.json"}):
+                        totals["incomplete_evidence"]+=1
+                        continue
+                    try:
+                        if fields.intersection(row) or row.get("status")=="done":
+                            if verify_completed(chunks,row,context_sha256):
+                                totals["completed_verified"]+=1
+                            else:
+                                totals["invalid_evidence"]+=1
+                        elif plan(chunks,row,context_sha256)["state"] in ("READY_STAGED_WAV","READY_EXISTING_WAV"):
+                            totals["recoverable_review"]+=1
+                        else:
+                            totals["invalid_evidence"]+=1
+                    except (OSError,ValueError,TypeError,KeyError,AttributeError):
+                        totals["invalid_evidence"]+=1
+                if manifest.read_bytes()!=raw:
+                    totals["manifest_changed"]+=1
+            except (OSError,ValueError,TypeError,KeyError,AttributeError):
+                totals["invalid_manifest"]+=1
+    return dict(counts=dict(totals),review_required=any(v for k,v in totals.items()
+                if k!="completed_verified"),automatic_recovery=False)
