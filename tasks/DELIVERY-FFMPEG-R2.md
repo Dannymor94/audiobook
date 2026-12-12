@@ -1,0 +1,7 @@
+# Real FFmpeg delivery smoke R2
+
+R1 verifier used simulated probe/decode metadata. R2 adds actual FFmpeg/ffprobe test of the existing MP3 and M4B export functions plus independent delivery audit, with and without a synthetic JPEG cover. Four artificial sine signals (330, 440, 660, 880 Hz), deliberately different durations, UTF-8 titles and semicolon, opening/closing credits; checks actual decoded M4B frequency order, chapter metadata, source byte preservation, and rejection of changed MP3 bytes. No model or manuscript data, no network in test. Existing CI installs FFmpeg, so test runs in normal non-slow suite; skipped on machines without either binary.
+
+Local standalone equivalent smoke using FFmpeg 7.1.5: source container durations 758,1358,1776,940 ms; M4B duration 4833 ms; chapters 0–758,758–2116,2116–3892,3892–4833 ms; decoded frequency order 330,440,660,880 Hz, PASS. Local cover attachment check on standalone MP3 PASS. These standalone checks are not execution of repository test; repository CI required.
+
+Remaining: real chapter provenance, long-book timing and content equivalence for speech, staged release/rollback, review of actual book inventory and exclusions. Existing exporter unchanged, no release authorization. No production files or audio modified.
