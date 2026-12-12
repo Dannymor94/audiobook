@@ -135,6 +135,8 @@ def run_accept(config: dict, section: str, chunk_id: str, variant: int) -> int:
     seed_offset = int(m.group(1))
 
     rows = _read_manifest(manifest_path)
+    from audiobook.render_transaction import require_legacy_section
+    require_legacy_section(sec_dir/"chunks",rows)
     row = next((r for r in rows if r["id"] == chunk_id), None)
     if row is None:
         raise SystemExit(f"chunk {chunk_id!r} not found")
@@ -200,6 +202,8 @@ def run_accept_original(config: dict, section: str, chunk_id: str,
     sec_dir = _sec_dir(section)
     manifest_path = sec_dir / "manifest.jsonl"
     rows = _read_manifest(manifest_path)
+    from audiobook.render_transaction import require_legacy_section
+    require_legacy_section(sec_dir/"chunks",rows)
     nn, slug = section.split("_", 1)
     voice_plan.plan_section(chunker.load_units(nn, slug), rows, config, pronounce.load_table())
     matches = [r for r in rows if r["id"] == chunk_id]

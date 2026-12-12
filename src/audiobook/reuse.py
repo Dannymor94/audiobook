@@ -50,6 +50,9 @@ def _valid_leader(row: dict, chunks: Path) -> bool:
             or row.get("status") not in DONE or row.get("reused_from")
             or row.get("seed_provenance") == "unknown"):
         return False
+    from audiobook.render_transaction import has_row_evidence
+    if has_row_evidence(row,chunks):
+        return False
     p = chunks / (cid + ".wav")
     if chunks.is_symlink() or not p.is_file() or not wav_valid(p, row.get("duration_ms")):
         return False
@@ -131,6 +134,8 @@ def before_render(sec_dir: Path, rows: list[dict], out: Path | None = None,
     "dup". Mutates ``rows``. → (copied, parked)."""
     out = Path(out or paths.OUT)
     chunks = sec_dir / "chunks"
+    from audiobook.render_transaction import require_legacy_section
+    require_legacy_section(chunks,rows)
     chunks.mkdir(parents=True, exist_ok=True)
     lead = leaders(out, exclude=sec_dir.name)
     here = {r["hash"]: r for r in rows
@@ -168,6 +173,8 @@ def after_render(sec_dir: Path, rows: list[dict]) -> int:
     """Fill "dup" rows from the now-rendered first copy in this section; a dup
     whose leader failed goes back to "pending". Mutates ``rows``. → filled."""
     chunks = sec_dir / "chunks"
+    from audiobook.render_transaction import require_legacy_section
+    require_legacy_section(chunks,rows)
     done = {r["hash"]: r for r in rows
             if _valid_leader(r, chunks)}
     filled = 0
@@ -192,6 +199,8 @@ def resync(sec_dir: Path, rows: list[dict], out: Path | None = None) -> int:
     wav and results (after takes/accept on the leader). Mutates ``rows``."""
     out = Path(out or paths.OUT)
     chunks = sec_dir / "chunks"
+    from audiobook.render_transaction import require_legacy_section
+    require_legacy_section(chunks,rows)
     cache: dict[str, dict[str, dict]] = {}
     changed = 0
     for r in rows:

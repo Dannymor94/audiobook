@@ -294,10 +294,12 @@ def run(config: dict, section: str | None = None) -> int:
     manifest_path = sec_dir / "manifest.jsonl"
     if not manifest_path.exists():
         raise SystemExit(f"нет манифеста для секции {section}: {sec_dir}")
-    from audiobook.synth import ensure_manifest_current
-    ensure_manifest_current(config, section)  # re-synth uses live settings
     chunks_dir = sec_dir / "chunks"
     rows = _read_manifest(manifest_path)
+    from audiobook.render_transaction import require_legacy_section
+    require_legacy_section(chunks_dir,rows)
+    from audiobook.synth import ensure_manifest_current
+    ensure_manifest_current(config, section)  # re-synth uses live settings
     from audiobook import reuse
     use_reuse = reuse.enabled(config)
     if use_reuse and reuse.resync(sec_dir, rows):

@@ -543,6 +543,9 @@ def render_section(engine, sec_dir: Path, config: dict,
     manifest_path = sec_dir / "manifest.jsonl"
     rows = _read_manifest(manifest_path)
     chunks_dir = sec_dir / "chunks"
+    if transaction_context is None:
+        from audiobook.render_transaction import require_legacy_section
+        require_legacy_section(chunks_dir,rows)
     chunks_dir.mkdir(parents=True, exist_ok=True)
 
     sentinel = config["model"].get("sentinel", "")
@@ -665,6 +668,9 @@ def render_section_parallel(sec_dir: Path, config: dict, wcfg: dict, timeout_s: 
     manifest_path = sec_dir / "manifest.jsonl"
     rows = _read_manifest(manifest_path)
     chunks_dir = sec_dir / "chunks"
+    if transaction_context is None:
+        from audiobook.render_transaction import require_legacy_section
+        require_legacy_section(chunks_dir,rows)
     chunks_dir.mkdir(parents=True, exist_ok=True)
     by_id = {r["id"]: r for r in rows}
     if transaction_context is not None:
@@ -817,6 +823,8 @@ def run(config: dict, section: str | None = None, num_workers: int = 1,
     if not (sec_dir / "manifest.jsonl").exists():
         raise SystemExit(f"нет манифеста для секции {section}: {sec_dir}")
 
+    from audiobook.render_transaction import require_legacy_section
+    require_legacy_section(sec_dir/"chunks",_read_manifest(sec_dir/"manifest.jsonl"))
     rcfg = config.get("render", {})
     timeout_s = rcfg.get("chunk_timeout_s", 120)
     wcfg = worker_config(config, num_workers)

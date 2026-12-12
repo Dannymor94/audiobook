@@ -86,6 +86,38 @@ def digest(value):
     return hashlib.sha256(canonical(value)).hexdigest()
 
 
+TRANSACTION_FIELDS=frozenset(("transaction_receipt_sha256","transaction_context_sha256",
+                              "transaction_wav_sha256"))
+
+
+def has_row_evidence(row,chunks):
+    # Check metadata as well as a retained directory; an interrupted transaction
+    # may have no manifest claim yet. Never interpret an unknown path as clean.
+    if TRANSACTION_FIELDS.intersection(row):
+        return True
+    cid=row.get("id")
+    d=chunks/".render-transactions-v1"
+    if chunks.is_symlink() or d.is_symlink() or (d.exists() and not d.is_dir()):
+        return True
+    if isinstance(cid,str) and CID.fullmatch(cid):
+        child=d/cid
+        return child.exists() or child.is_symlink()
+    return False
+
+
+def require_legacy_section(chunks,rows):
+    """Fail closed before legacy writers can change transaction-owned bytes.
+
+    Intentionally section-wide: re-chunk and reuse may move multiple IDs.
+    An empty transaction directory is still a mode marker. No writes here.
+    """
+    d=chunks/".render-transactions-v1"
+    if (chunks.is_symlink() or (chunks.exists() and not chunks.is_dir())
+            or d.exists() or d.is_symlink()
+            or any(TRANSACTION_FIELDS.intersection(row) for row in rows)):
+        raise ValueError("TRANSACTION_LEGACY_MUTATION_HOLD")
+
+
 def identity(row, context_sha256):
     cid, h = row.get("id"), row.get("hash")
     if (not isinstance(cid,str) or not CID.fullmatch(cid)

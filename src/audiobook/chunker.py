@@ -849,13 +849,15 @@ def run(config: dict, section: str | None = None, *, missing_only: bool = False)
             continue
         if missing_only and chunks_dir.exists() and any(chunks_dir.iterdir()):
             raise SystemExit(f"chunk: {nn}_{slug} has audio/artifacts without manifest; refusing")
+        from audiobook.render_transaction import require_legacy_section
+        old = _read_manifest(manifest_path) if manifest_path.exists() else []
+        require_legacy_section(chunks_dir,old)
         units = load_units(nn, slug)
         new_manifest = build_manifest(units, section_config(config, f"{nn}_{slug}"))
         sec_dir.mkdir(parents=True, exist_ok=True)
 
         note = ""
         if manifest_path.exists():
-            old = _read_manifest(manifest_path)
             aligned, queued, orphans = align(old, new_manifest)
             _apply_wav_moves(aligned, orphans, chunks_dir, old)
             _write_manifest(manifest_path, aligned)
