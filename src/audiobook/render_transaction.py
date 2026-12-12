@@ -198,3 +198,12 @@ def recover(chunks,row,context_sha256,expected_receipt_sha256):
         new.pop(field,None)
     new.update(status="done",seed=p["seed"],duration_ms=p["duration_ms"])
     return new
+
+
+def init_directory(chunks):
+    """Call once under the heavy lock before spawning transaction workers."""
+    d=directory(chunks)
+    if not d.exists():
+        d.mkdir(mode=0o700)
+        sync_directory(chunks)
+    return d

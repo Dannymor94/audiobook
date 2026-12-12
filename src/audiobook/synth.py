@@ -8,6 +8,7 @@ repo-id and aborts, but a local path sets _is_local=True and skips it.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import math
@@ -416,6 +417,85 @@ def _write_manifest(path: Path, rows: list[dict]) -> None:
     tmp.replace(path)
 
 
+def _write_manifest_durable(path: Path, rows: list[dict]) -> None:
+    """Only transactional mode: retain ambiguous temp files; fsync before rename."""
+    import tempfile
+    from audiobook.durability import sync_directory
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".manifest-",
+                                     suffix=".part", dir=path.parent, delete=False) as f:
+        tmp = Path(f.name)
+        for row in rows:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    tmp.replace(path)
+    sync_directory(path.parent)
+
+
+def _transaction_preflight(rows, chunks, manifest_path, context, first=None):
+    """Explicit research mode, no automatic adoption without exact evidence.
+
+    Caller owns the existing heavy lock and verifies current source/runtime.
+    Validate entire requested range before modifying anything. No reuse here.
+    """
+    from audiobook import render_transaction as rt
+    from audiobook.production_inventory import wav_valid, sha256_file
+    import re
+    if not isinstance(context,str) or not rt.SHA.fullmatch(context):
+        raise ValueError("INVALID_TRANSACTION_CONTEXT")
+    if len({r.get("id") for r in rows}) != len(rows):
+        raise ValueError("DUPLICATE_RENDER_ID")
+    ready=[]
+    for row in rows[:first]:
+        cid=row.get("id")
+        if not isinstance(cid,str) or not rt.CID.fullmatch(cid):
+            raise ValueError("INVALID_RENDER_ID")
+        wav=chunks/(cid+".wav")
+        if wav.is_symlink():
+            raise ValueError("TRANSACTION_WAV_SYMLINK")
+        st=row.get("status")
+        if row.get("locked") or st in ("done","manual","qc_fail"):
+            if not wav_valid(wav,row.get("duration_ms")):
+                raise ValueError("TRANSACTION_EXISTING_AUDIO_HOLD")
+            if row.get("locked") and sha256_file(wav)!=row.get("approved_wav_sha256"):
+                raise ValueError("TRANSACTION_LOCKED_AUDIO_HOLD")
+            continue
+        if st not in rt.RENDERABLE:
+            raise ValueError("TRANSACTION_UNSUPPORTED_STATUS")
+        if (chunks/(cid+".wav.part")).exists():
+            raise ValueError("TRANSACTION_LEGACY_PART_HOLD")
+        p=rt.plan(chunks,row,context)
+        if p["state"]=="MISSING":
+            continue
+        if p["state"] not in ("READY_STAGED_WAV","READY_EXISTING_WAV"):
+            raise ValueError(p["state"])
+        ready.append((row,p["receipt_sha256"]))
+    rt.init_directory(chunks)
+    for row,rsha in ready:
+        new=rt.recover(chunks,row,context,rsha)
+        row.clear()
+        row.update(new)
+        _write_manifest_durable(manifest_path,rows)
+    return len(ready)
+
+
+def _stage_render_result(chunks,row,context,wav,seed):
+    """Serialize exact FLOAT WAV bytes, preserve the actual retry seed."""
+    from audiobook import render_transaction as rt
+    f=io.BytesIO()
+    sf.write(f,wav,_SAMPLE_RATE,subtype="FLOAT",format="WAV")
+    receipt=rt.prepare(chunks,row,context,f.getvalue(),seed,
+                       round(len(wav)/_SAMPLE_RATE*1000))
+    return rt.digest(receipt)
+
+
+def _commit_render_result(chunks,row,context,result):
+    from audiobook import render_transaction as rt
+    new=rt.recover(chunks,row,context,result["receipt_sha256"])
+    row.clear()
+    row.update(new)
+
+
 def needs_render(row: dict, wav_exists: bool) -> bool:
     """Render a chunk only if it has no wav, or it is still pending/timed out.
     A wav that QC already judged (qc_fail / manual) or a human accepted (locked)
@@ -445,7 +525,8 @@ def ensure_manifest_current(config: dict, section: str) -> None:
 
 
 def render_section(engine, sec_dir: Path, config: dict,
-                   first: int | None = None) -> tuple[int, int, int, float]:
+                   first: int | None = None, *, transaction_context: str | None = None
+                   ) -> tuple[int, int, int, float]:
     """Synthesise every not-yet-done chunk of one section via ``engine`` (a
     TimeoutSynth or any object with ``synth(text, seed) -> ndarray | None``).
     Returns (synthesised, skipped, timed_out, synth_audio_s). Skips a chunk whose
@@ -464,6 +545,10 @@ def render_section(engine, sec_dir: Path, config: dict,
     from audiobook.pronounce import load_table
     table = load_table()
 
+    persist = _write_manifest
+    if transaction_context is not None:
+        _transaction_preflight(rows,chunks_dir,manifest_path,transaction_context,first)
+        persist = _write_manifest_durable
     synthesised = skipped = timed_out = 0
     synth_audio_s = 0.0
     for row in rows[:first]:
@@ -477,23 +562,27 @@ def render_section(engine, sec_dir: Path, config: dict,
             row["status"] = "timeout"
             row["seed"] = seed_for_chunk(row["hash"])
             row["duration_ms"] = None
-            _write_manifest(manifest_path, rows)
+            persist(manifest_path, rows)
             timed_out += 1
             continue
-        tmp = wav_path.parent / (wav_path.name + ".part")
-        sf.write(str(tmp), wav, _SAMPLE_RATE, subtype="FLOAT", format="WAV")  # float: no clipping at write
-        tmp.replace(wav_path)
-        row["status"] = "done"
-        row["seed"] = used_seed
-        row["duration_ms"] = round(len(wav) / _SAMPLE_RATE * 1000)
-        _write_manifest(manifest_path, rows)
+        if transaction_context is not None:
+            receipt_sha = _stage_render_result(chunks_dir,row,transaction_context,wav,used_seed)
+            _commit_render_result(chunks_dir,row,transaction_context,{"receipt_sha256":receipt_sha})
+        else:
+            tmp = wav_path.parent / (wav_path.name + ".part")
+            sf.write(str(tmp), wav, _SAMPLE_RATE, subtype="FLOAT", format="WAV")
+            tmp.replace(wav_path)
+            row["status"] = "done"
+            row["seed"] = used_seed
+            row["duration_ms"] = round(len(wav) / _SAMPLE_RATE * 1000)
+        persist(manifest_path, rows)
         synthesised += 1
         synth_audio_s += len(wav) / _SAMPLE_RATE
     return synthesised, skipped, timed_out, synth_audio_s
 
 
 def _render_group_worker(wcfg, timeout_s, sentinel, retries, group,
-                         chunks_dir_str, out_q, config) -> None:
+                         chunks_dir_str, out_q, config, transaction_context=None) -> None:
     """Child (spawn): synth a disjoint subset of chunk rows via one TimeoutSynth,
     write each wav atomically, and report each result on out_q as it lands. The
     PARENT owns the manifest — workers never touch it, so parallel workers cannot
@@ -507,13 +596,13 @@ def _render_group_worker(wcfg, timeout_s, sentinel, retries, group,
     chunks_dir = Path(chunks_dir_str)
     try:
         _render_group(wcfg, timeout_s, sentinel, retries, group, chunks_dir, out_q,
-                      config, table, sf, TimeoutSynth)
+                      config, table, sf, TimeoutSynth, transaction_context)
     finally:
         out_q.put(None)  # always, even if a chunk raised — the parent counts these
 
 
 def _render_group(wcfg, timeout_s, sentinel, retries, group, chunks_dir, out_q,
-                  config, table, sf, TimeoutSynth) -> None:
+                  config, table, sf, TimeoutSynth, transaction_context=None) -> None:
     with TimeoutSynth(wcfg, timeout_s) as engine:
         for row in group:
             wav, used = _synth_one_chunk(row, config, table, sentinel, engine, retries)
@@ -521,13 +610,17 @@ def _render_group(wcfg, timeout_s, sentinel, retries, group, chunks_dir, out_q,
                 out_q.put({"id": row["id"], "status": "timeout",
                            "seed": seed_for_chunk(row["hash"])})
                 continue
-            wav_path = chunks_dir / f"{row['id']}.wav"
-            tmp = wav_path.parent / (wav_path.name + ".part")
-            sf.write(str(tmp), wav, _SAMPLE_RATE, subtype="FLOAT", format="WAV")  # float: no clipping at write
-            tmp.replace(wav_path)
-            out_q.put({"id": row["id"], "status": "done", "seed": used,
-                       "duration_ms": round(len(wav) / _SAMPLE_RATE * 1000),
-                       "audio_s": len(wav) / _SAMPLE_RATE})
+            if transaction_context is not None:
+                receipt_sha = _stage_render_result(chunks_dir,row,transaction_context,wav,used)
+                out_q.put({"id":row["id"],"status":"done","receipt_sha256":receipt_sha})
+            else:
+                wav_path = chunks_dir / f"{row['id']}.wav"
+                tmp = wav_path.parent / (wav_path.name + ".part")
+                sf.write(str(tmp), wav, _SAMPLE_RATE, subtype="FLOAT", format="WAV")
+                tmp.replace(wav_path)
+                out_q.put({"id": row["id"], "status": "done", "seed": used,
+                           "duration_ms": round(len(wav) / _SAMPLE_RATE * 1000),
+                           "audio_s": len(wav) / _SAMPLE_RATE})
 
 
 def _plan_parallel(rows: list[dict], chunks_dir: Path, num_workers: int
@@ -546,7 +639,8 @@ def _plan_parallel(rows: list[dict], chunks_dir: Path, num_workers: int
 
 
 def render_section_parallel(sec_dir: Path, config: dict, wcfg: dict, timeout_s: float,
-                            num_workers: int, first: int | None = None
+                            num_workers: int, first: int | None = None, *,
+                            transaction_context: str | None = None
                             ) -> tuple[int, int, int, float]:
     """Parallel render: N worker processes synth disjoint chunk subsets; this
     parent drains results and persists the manifest after each one (resume stays
@@ -560,6 +654,8 @@ def render_section_parallel(sec_dir: Path, config: dict, wcfg: dict, timeout_s: 
     chunks_dir = sec_dir / "chunks"
     chunks_dir.mkdir(parents=True, exist_ok=True)
     by_id = {r["id"]: r for r in rows}
+    if transaction_context is not None:
+        _transaction_preflight(rows,chunks_dir,manifest_path,transaction_context,first)
 
     groups, skipped = _plan_parallel(rows[:first], chunks_dir, num_workers)
     if not any(groups):
@@ -573,9 +669,12 @@ def render_section_parallel(sec_dir: Path, config: dict, wcfg: dict, timeout_s: 
     procs = [
         ctx.Process(target=_render_group_worker,
                     args=(wcfg, timeout_s, sentinel, retries, groups[w],
-                          str(chunks_dir), out_q, config))
+                          str(chunks_dir), out_q, config, transaction_context))
         for w in range(num_workers) if groups[w]
     ]
+    if transaction_context is not None:
+        return _drain_transaction_workers(procs,out_q,groups,rows,by_id,
+                                          chunks_dir,manifest_path,transaction_context,skipped)
     for p in procs:
         p.start()
 
@@ -608,6 +707,61 @@ def render_section_parallel(sec_dir: Path, config: dict, wcfg: dict, timeout_s: 
     for p in procs:
         p.join()
     return synthesised, skipped, timed_out, synth_audio_s
+
+
+def _drain_transaction_workers(procs,out_q,groups,rows,by_id,chunks,
+                               manifest,context,skipped):
+    """Only parent publishes WAV and manifest; child receipts survive a crash."""
+    import queue
+    expected={r["id"] for group in groups for r in group}
+    seen=set()
+    started=[]
+    ended=done=timeouts=0
+    seconds=0.0
+    try:
+        for p in procs:
+            p.start()
+            started.append(p)
+        while ended<len(procs):
+            try:
+                result=out_q.get(timeout=30)
+            except queue.Empty:
+                if not any(p.is_alive() for p in started):
+                    raise RuntimeError("TRANSACTION_WORKER_EXIT")
+                continue
+            if result is None:
+                ended+=1
+                continue
+            cid=result.get("id")
+            if cid not in expected or cid in seen:
+                raise ValueError("TRANSACTION_RESULT_IDENTITY")
+            row=by_id[cid]
+            if result.get("status")=="done":
+                _commit_render_result(chunks,row,context,result)
+                done+=1
+                seconds+=row["duration_ms"]/1000
+            elif result.get("status")=="timeout":
+                if type(result.get("seed")) is not int:
+                    raise ValueError("TRANSACTION_TIMEOUT_SEED")
+                row.update(status="timeout",seed=result["seed"],duration_ms=None)
+                timeouts+=1
+            else:
+                raise ValueError("TRANSACTION_RESULT_STATUS")
+            _write_manifest_durable(manifest,rows)
+            seen.add(cid)
+        for p in started:
+            p.join(timeout=30)
+        if seen!=expected or any(p.exitcode!=0 for p in started):
+            raise RuntimeError("TRANSACTION_INCOMPLETE_WORKER_RESULTS")
+        return done,skipped,timeouts,seconds
+    finally:
+        for p in started:
+            if p.is_alive():
+                p.terminate()
+            p.join(timeout=10)
+            if p.is_alive():
+                p.kill()
+                p.join()
 
 
 def worker_config(config: dict, num_workers: int = 1) -> dict:
