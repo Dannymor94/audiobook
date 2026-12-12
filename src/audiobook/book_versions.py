@@ -92,10 +92,13 @@ def files_inventory(dest):
     """Reject symlinks, special files and unexpected directory depth."""
     directory(dest)
     result={}
+    allowed_dirs={"mp3_set","m4b_set","mp3_set/mp3"}
     for parent,dirs,files in os.walk(dest,followlinks=False):
         root=Path(parent)
         for name in dirs:
-            directory(root/name)
+            d=directory(root/name)
+            if d.relative_to(dest).as_posix() not in allowed_dirs:
+                raise ValueError("VERSION_UNEXPECTED_DIRECTORY")
         for name in files:
             p=root/name
             rel=p.relative_to(dest).as_posix()
@@ -109,8 +112,9 @@ def expected_files(inventory):
     titles=[r["title"] for r in inventory["tracks"]]
     m4b=export.ascii_name(inventory["title"],"audiobook")+".m4b"
     return {"STARTED.json","inventory.json","sources.json","mp3_set/contents.tsv",
-            "m4b_set/contents.tsv","mp3_set/mp3/playlist.m3u8","m4b_set/"+m4b} | {
-                "mp3_set/mp3/"+n for n in export.track_file_names(titles)}
+            "m4b_set/contents.tsv","mp3_set/mp3/playlist.m3u8",
+            (Path("m4b_set")/m4b).as_posix()} | {
+                (Path("mp3_set")/"mp3"/n).as_posix() for n in export.track_file_names(titles)}
 
 
 def stage(out,tag,inventory,sources,inventory_raw,sources_raw,config,verify):

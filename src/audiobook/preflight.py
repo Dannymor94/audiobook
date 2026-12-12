@@ -32,7 +32,7 @@ HEAVY_SUBCOMMANDS = (
     r"decisions\s+apply", r"golden\s+render",
 )
 HEAVY_RE = re.compile(
-    r"whisper|transcri|llama-server|-m\s+audiobook\.pilot_execute(?:\s|$)|"
+    r"whisper|transcri|llama-server|-m\s+audiobook\.(?:pilot_execute|chapter_stage|book_versions)(?:\s|$)|"
     r"-m\s+audiobook\s+(?:" + "|".join(HEAVY_SUBCOMMANDS) + r")(?:\s|$)",
     re.IGNORECASE,
 )
