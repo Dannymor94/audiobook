@@ -60,10 +60,11 @@ def _verified_trial(receipt: dict, row: dict, config: dict, table: dict,
             or receipt.get("input") != input_identity(row, config, table)):
         raise ValueError("TRIAL_INPUT_OR_GENERATION_MISMATCH")
     wav = Path(receipt["wav"])
-    if file_digest(wav) != receipt.get("wav_sha256"):
+    if wav.is_symlink() or not wav.is_file() or file_digest(wav) != receipt.get("wav_sha256"):
         raise ValueError("TRIAL_WAV_DIGEST_MISMATCH")
     data, sr = sf.read(str(wav), dtype="float32", always_2d=True)
-    if sr != 24000 or data.shape[1] != 1 or not len(data) or not np.isfinite(data).all():
+    if (sr != 24000 or data.shape[1] != 1 or not len(data)
+            or not np.isfinite(data).all() or not np.any(data != 0)):
         raise ValueError("INVALID_TRIAL_WAV")
     return wav, seed, round(len(data) * 1000 / sr)
 
@@ -84,7 +85,11 @@ def stage_section(section: str, tag: str, config: dict, table: dict,
     config = chunker.section_config(config, section)
     live = paths.OUT / "sections" / section
     units = chunker.load_units(nn, slug)
+    if live.is_symlink() or (live / "manifest.jsonl").is_symlink():
+        raise ValueError("UNSAFE_REVIEW_STAGE_SOURCE")
     old = chunker._read_manifest(live / "manifest.jsonl")
+    from audiobook.render_transaction import require_legacy_section
+    require_legacy_section(live / "chunks", old)
     plan = voice_plan.plan_section(units, old, config, table, rules=rules,
                                   chapter_title_carrier=chapter_title_carrier)
     if plan["blocked"]:
@@ -108,13 +113,18 @@ def stage_section(section: str, tag: str, config: dict, table: dict,
             source, seed, duration = _verified_trial(
                 receipt, row, candidate_config, candidate_table, generation)
             row.update(status="done", locked=True, seed=seed, seed_override=seed,
-                       duration_ms=duration)
+                       duration_ms=duration, approved_wav_sha256=receipt["wav_sha256"])
             copies.append((source, cid, receipt["wav_sha256"]))
             outputs.append(row)
         else:
             source = live / "chunks" / f"{cid}.wav"
+            if source.is_symlink():
+                raise ValueError("UNSAFE_REVIEW_STAGE_SOURCE")
             if source.is_file():
-                copies.append((source, cid, file_digest(source)))
+                digest = file_digest(source)
+                if prior.get("locked") and prior.get("approved_wav_sha256") != digest:
+                    raise ValueError("UNVERIFIED_LOCKED_WAV")
+                copies.append((source, cid, digest))
             elif prior.get("locked") or prior.get("status") in ("done", "manual"):
                 raise ValueError("MISSING_LIVE_WAV")
             outputs.append(prior)
@@ -131,8 +141,9 @@ def stage_section(section: str, tag: str, config: dict, table: dict,
             raise ValueError("STAGED_WAV_DIGEST_MISMATCH")
     chunker._write_manifest(stage / "manifest.jsonl", outputs)
     # Verify the source manifest did not change during staging (idle renderer).
-    if voice_plan.digest(chunker._read_manifest(live / "manifest.jsonl")) != plan[
-            "baseline_manifest_sha256"]:
+    if (voice_plan.digest(chunker._read_manifest(live / "manifest.jsonl")) != plan[
+            "baseline_manifest_sha256"] or any(src.is_symlink() or file_digest(src) != pin
+                                               for src, _, pin in copies)):
         raise ValueError("LIVE_MANIFEST_CHANGED")
     ready = {
         "section": section,

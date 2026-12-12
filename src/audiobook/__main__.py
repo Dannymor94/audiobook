@@ -238,7 +238,8 @@ def main(argv: list[str] | None = None) -> int:
               "книги и работает только с config.yaml", file=sys.stderr)
         return 2
     heavy = a.cmd in _HEAVY or (a.cmd == "probe" and not a.dry_run) or (
-        a.cmd == "golden" and getattr(a, "golden_cmd", "") == "render")
+        a.cmd == "golden" and getattr(a, "golden_cmd", "") == "render") or (
+        a.cmd == "decisions" and a.decisions_cmd == "apply" and not a.dry_run)
     if heavy:
         from .jobqueue import heavy_command_lock
         with heavy_command_lock(a.cmd):
@@ -252,7 +253,7 @@ _MAIN_CONFIG_ONLY = {"chunk", "synth", "qc", "accept", "accept-original", "redo"
 # Commands that load a model or rewrite a section: one at a time (heavy.lock).
 _HEAVY = {"chunk", "synth", "qc", "accept", "accept-original", "redo", "pron-test", "ref-compare",
           "ref-scout", "phoneme-check", "headings", "bench", "pick-ref", "calibrate",
-          "credits", "passage"}
+          "credits", "passage", "assemble", "master", "export", "export-sample"}
 
 
 def _dispatch(a) -> int:

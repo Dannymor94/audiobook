@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 import time
@@ -35,7 +34,8 @@ def test_requires_persistence_callback():
 def test_parent_death_stops_released_child(tmp_path):
     ready=tmp_path/"ready"
     marker=tmp_path/"late"
-    child=f"import os,time; from pathlib import Path; Path({str(ready)!r}).write_text(str(os.getpid())); time.sleep(2); Path({str(marker)!r}).touch()"
+    # Publish PID atomically; the dummy child is bounded even if the guard fails.
+    child=f"import os,time; from pathlib import Path; p=Path({str(ready)!r}); t=p.with_suffix('.part'); t.write_text(str(os.getpid())); t.replace(p); time.sleep(2); Path({str(marker)!r}).touch()"
     script=f"import sys; from audiobook.process_guard import gated_run; gated_run([sys.executable,'-c',{child!r}],on_start=lambda pid:None)"
     proc=subprocess.Popen([sys.executable,"-c",script])
     pid=None
@@ -63,11 +63,8 @@ def test_parent_death_stops_released_child(tmp_path):
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-        if pid is not None:
-            try:
-                os.kill(pid,signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+        # Never signal a numeric PID obtained from a file: it may have been
+        # reused. The bounded dummy child exits on its own if the guard fails.
 
 def test_guarded_recovery_holds_even_dead_pid(tmp_path,monkeypatch):
     monkeypatch.setenv(pg.ENV,"1")

@@ -1,0 +1,17 @@
+# Integration review R8 — production route, no scope expansion
+
+Baseline bdfc664 CI 49017697655 PASS. Nine preparation tasks have green synthetic checks, not release readiness. Findings from source review:
+
+- P0: assemble/master/export/export-sample lacked shared heavy.lock; decisions apply could change config/dictionary during synthesis. Patch adds CLI lock (dry-run unchanged).
+- P0: manual heavy command could start after a worker crash despite unresolved running marker. Patch holds both guarded and legacy running records and malformed pending records, preserves bytes. Existing inherited lock env for real queue child remains a cooperative trust boundary; direct Python APIs/old checkout bypass it. Guarded successful child exit still does not prove all descendants stopped. Keep opt-in guard disabled in production, no automatic requeue until reviewed.
+- P1: reviewed_stage could copy transaction-owned rows without receipts and could accept a locked unchanged WAV without validating its approval pin. Patch refuses transaction sections, rejects symlink sources and silent trial, records accepted trial digest, checks copies' source hashes again. Legacy stage not live promotion. Earlier locked rows without digest held.
+- P1: test cleanup sent SIGKILL to a numeric PID after exit; remove that unsafe cleanup; atomic dummy PID publication. No real process changes.
+- P0 operational: old systemd service can run automatically before any new diagnostic. Owner must ensure it cannot auto-run before normal boot; no enable/restart instructions.
+- P1: new control_pilot is plan-only, not a local executor. Version bundles same context only; no live transactional replacement. Whole-context digest includes code and whole dictionary; changing either can invalidate transaction receipts. No production transaction migration.
+- P1: export uses mtime, no independent assembly provenance; M4B audit validates metadata/decode, not audio content equivalence. Actual ffmpeg integration and immutable chapter receipts still outstanding.
+- P1: old decisions.apply_pron propagates word-family stress; not safe for homographs without contextual evidence. Do not use blanket family edits. Do not replace current dictionary wholesale.
+- P2: diagnostic can hold legitimate excluded sections and unpinned denominator; need owner-confirmed independent inventory/exclusions. Do not turn missing data into a PASS.
+
+Minimal operating route: (1) stop/disable old autoqueue safely and verify actual processes/backup, (2) offline return-check with independent section list + disk estimate, (3) bounded author-voice pilot: one worker, no automatic re-synth, owner checks stress, completeness, naturalness and voice, (4) only after owner approves settings, isolated one-chapter render, selective repair by contextual rules, preserve original WAV, (5) verify assembly/master provenance, chapter playback, then full remaining chapters only after explicit approval, (6) final export, exact independent inventory, M4B content listening, release approval.
+
+No model/GPU/render, no real book files touched, no merge. All features remain research. Next implement bounded pilot executor and actual synthetic FFmpeg test, not more parallel frameworks. Nine new cross-module test cases.

@@ -275,6 +275,24 @@ def _unlock(fh) -> None:
 LOCK_HELD_ENV = "AUDIOBOOK_LOCK_HELD"  # set by `queue run` for its child jobs
 
 
+def require_manual_queue_quiescence(root: Path) -> None:
+    """A free flock does not prove a crashed worker's descendants have stopped.
+
+    Any unresolved running marker (including legacy records) blocks manual
+    heavy commands. Queue recovery remains a separate operator decision.
+    """
+    pending, done = root / "pending", root / "done"
+    if any(p.is_symlink() or (p.exists() and not p.is_dir()) for p in (root, pending, done)):
+        raise SystemExit("QUEUE_INTEGRITY_BLOCKED")
+    if _queue_integrity_errors(pending, done):
+        raise SystemExit("QUEUE_INTEGRITY_BLOCKED")
+    try:
+        if any(_read_json(p).get("status") == "running" for p in pending.glob("*.json")):
+            raise SystemExit("MANUAL_QUEUE_RECOVERY_HOLD")
+    except (OSError, ValueError, TypeError, AttributeError):
+        raise SystemExit("QUEUE_INTEGRITY_BLOCKED") from None
+
+
 @contextmanager
 def heavy_command_lock(name: str) -> Iterator[None]:
     """Non-blocking heavy.lock for a heavy command run by hand (synth, qc, chunk…).
@@ -293,6 +311,7 @@ def heavy_command_lock(name: str) -> Iterator[None]:
             raise SystemExit(f"{name}: занято — идёт задача очереди или другой тяжёлый "
                              "процесс (heavy.lock). Поставь в очередь: ./run.sh queue add -- …")
         try:
+            require_manual_queue_quiescence(path.parent)
             yield
         finally:
             _unlock(fh)
