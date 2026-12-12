@@ -64,6 +64,7 @@ def test_part_orphan_preserved(tmp_path):
     assert (p.parent/"0001.wav.part").exists()
 
 def test_no_automatic_resume(tmp_path):
-    r=audit(tmp_path)
+    target=tmp_path/"absent_out"
+    r=audit(target)
     assert r["resume_authorized"] is False and r["release_authorized"] is False
-    assert not list(tmp_path.iterdir())
+    assert not target.exists()

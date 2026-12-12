@@ -454,3 +454,58 @@ def test_finish_writes_done_before_removing_pending(tmp_path, monkeypatch):
     i_unlink = next(i for i, o in enumerate(order) if o[:2] == ("unlink", "pending"))
     assert i_done < i_unlink
     assert not list((q / "done").glob("*.tmp"))                     # temp + rename, no leftovers
+
+
+def test_corrupt_pending_blocks_all_work(tmp_path):
+    q = tmp_path / "q"
+    j = jq.add_job(["probe", "--max", "1"], q)
+    bad = q / "pending" / "bad.json"
+    bad.write_text("{", encoding="utf-8")
+    ran, said = [], []
+    assert jq.run_worker(q, lambda job, lp: ran.append(job) or 0, say=said.append) == 1
+    assert not ran and bad.read_text() == "{"
+    assert (q / "pending" / (j["id"] + ".json")).exists()
+    assert any("QUEUE_INTEGRITY_BLOCKED" in s for s in said)
+
+
+def test_conflicting_terminal_blocks_and_preserves_pending(tmp_path):
+    q = tmp_path / "q"
+    j = jq.add_job(["probe", "--max", "1"], q)
+    p = q / "pending" / (j["id"] + ".json")
+    d = q / "done" / p.name
+    d.write_text(json.dumps({**j, "status": "done", "args": ["probe", "--max", "2"]}))
+    before = p.read_bytes(), d.read_bytes()
+    ran = []
+    assert jq.run_worker(q, lambda job, lp: ran.append(job) or 0, say=lambda s: None) == 1
+    assert not ran and (p.read_bytes(), d.read_bytes()) == before
+
+
+def test_new_corrupt_record_stops_next_job(tmp_path):
+    q = tmp_path / "q"
+    jq.add_job(["probe", "--max", "1"], q)
+    jq.add_job(["probe", "--max", "2"], q)
+    ran = []
+    def runner(job, lp):
+        ran.append(job)
+        (q / "pending" / "bad.json").write_text("{")
+        return 0
+    assert jq.run_worker(q, runner, say=lambda s: None) == 1
+    assert len(ran) == 1
+
+
+def test_queue_flush_before_rename(tmp_path, monkeypatch):
+    q = tmp_path / "q"
+    order = []
+    real_fsync, real_replace = jq.os.fsync, Path.replace
+    def sync(fd):
+        order.append("sync")
+        return real_fsync(fd)
+    def replace(src, dst):
+        order.append("rename")
+        return real_replace(src, dst)
+    monkeypatch.setattr(jq.os, "fsync", sync)
+    monkeypatch.setattr(Path, "replace", replace)
+    jq.add_job(["probe", "--max", "1"], q)
+    assert order[:2] == ["sync", "rename"]
+    if jq.os.name == "posix":
+        assert order[2:] == ["sync"]

@@ -72,12 +72,25 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def _sync_directory(path: Path) -> None:
+    """Persist directory entries on POSIX; Windows has no equivalent here."""
+    if os.name == "posix":
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
 def _write_json(path: Path, data: dict) -> None:
-    """Atomic: temp file in the same folder, then rename."""
+    """Flush file content before rename, then persist its directory entry."""
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:6]}.tmp")
     with tmp.open("w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
     tmp.replace(path)
+    _sync_directory(path.parent)
 
 
 def _read_json(path: Path) -> dict:
@@ -187,6 +200,41 @@ def list_jobs(root: Path | None = None) -> list[dict]:
             except (OSError, ValueError):
                 out.append({"id": p.stem, "args": [], "status": "unreadable", "exit_code": None})
     return out
+
+
+def _queue_integrity_errors(pending: Path, done: Path) -> int:
+    """Validate all pending records and their corresponding terminal twins.
+
+    Called while holding the heavy lock. Preserve all ambiguous records.
+    Unrelated historical terminal records are not needed for this decision.
+    """
+    def record(path, states):
+        if path.is_symlink() or not path.is_file() or path.stat().st_size > 16 * 1024**2:
+            raise ValueError("invalid queue file")
+        job = _read_json(path)
+        if (not isinstance(job, dict) or job.get("id") != path.stem
+                or job.get("status") not in states
+                or not isinstance(job.get("args"), list) or not job["args"]
+                or not all(isinstance(a, str) for a in job["args"])
+                or (job.get("pid") is not None and
+                    (type(job["pid"]) is not int or job["pid"] <= 0))
+                or (job.get("attempts") is not None and
+                    (type(job["attempts"]) is not int or job["attempts"] < 0))):
+            raise ValueError("invalid queue record")
+        return job
+
+    errors = 0
+    for p in pending.glob("*.json"):
+        try:
+            job = record(p, {"pending", "running"})
+            twin = done / p.name
+            if twin.exists() or twin.is_symlink():
+                terminal = record(twin, {"done", "failed", "interrupted"})
+                if any(job.get(k) != terminal.get(k) for k in ("id", "args", "config", "created")):
+                    raise ValueError("conflicting terminal record")
+        except (OSError, ValueError, TypeError):
+            errors += 1
+    return errors
 
 
 def _next_pending(pending: Path, skip: set[str]) -> dict | None:
@@ -358,6 +406,7 @@ def _finish(job: dict, pending_path: Path, done: Path) -> None:
     leaves a pending twin that recovery removes."""
     _write_json(done / pending_path.name, job)
     pending_path.unlink(missing_ok=True)
+    _sync_directory(pending_path.parent)
 
 
 def _notify(notifier: Notifier | None, build: Callable[[], str]) -> None:
@@ -395,6 +444,7 @@ def _recover(pending: Path, done: Path, say: Callable[[str], None],
     for p in sorted(pending.glob("*.json")):
         if (done / p.name).exists():
             p.unlink(missing_ok=True)  # finished, crash before the pending file went
+            _sync_directory(pending)
             say(f"{p.stem}: уже в done — лишний pending удалён")
             continue
         try:
@@ -471,7 +521,11 @@ def _scan(root: Path, alive: Callable[[int | None], bool]) -> tuple[bool, list[d
             continue
         try:
             job = _read_json(p)
+            if not isinstance(job, dict) or job.get("status") not in ("pending", "running"):
+                work = True
+                continue
         except (OSError, ValueError):
+            work = True  # enter locked integrity check, never report idle
             continue
         st = job.get("status")
         if st == "running" and alive(job.get("pid")):
@@ -538,6 +592,10 @@ def _drain(root: Path | None, runner: Runner | None, poll: float,
     failed = n_done = 0
     with exclusive_lock(root / "heavy.lock", poll=poll,
                         on_wait=lambda: say("замок heavy.lock занят другим воркером, жду…")):
+        errors = _queue_integrity_errors(pending, done)
+        if errors:
+            say(f"QUEUE_INTEGRITY_BLOCKED: {errors}; записи сохранены")
+            return _DrainResult(1, 0, errors, drained=False)
         # The lock is ours, so a job still marked running belongs to a dead
         # worker — but its child may have outlived it.
         failed, live = _recover(pending, done, say, alive, requeue, notifier)
@@ -549,6 +607,10 @@ def _drain(root: Path | None, runner: Runner | None, poll: float,
 
         skip: set[str] = set()
         while True:
+            errors = _queue_integrity_errors(pending, done)
+            if errors:
+                say(f"QUEUE_INTEGRITY_BLOCKED: {errors}; записи сохранены")
+                return _DrainResult(1, n_done, failed + errors, drained=False)
             job = _next_pending(pending, skip)
             if job is None:
                 break
