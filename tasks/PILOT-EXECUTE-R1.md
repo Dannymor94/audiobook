@@ -1,0 +1,9 @@
+# Bounded control pilot executor R1
+
+Research only, actual local run not authorized by implementation. Requires separate owner approval for exact plan SHA-256, actual restored Gamebox, stopped/disabled queue, manual process/backup/license review and offline CPU environment. Plan must be created using final checked-out code; any code/config/dictionary changes invalidate context. Stock 1.7B FP32 snapshot fd4b254389122332181a7c3db7f27e918eec64e3 pinned; verify locally installed bytes and license before running. A different snapshot is HOLD, not automatically downloaded.
+
+```bash
+AUDIOBOOK_DEVICE=cpu HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 .venv/bin/python -B -m audiobook.pilot_execute --tag trial01 --plan-sha256 TRUSTED_PIN --owner-approved-pilot
+```
+
+Only after explicit approval. One context-bound worker, one synthesis attempt per selected chunk, configured token cap required, timeout max 600 seconds per take, no timeout respawn, max 60s per take and 180s aggregate accepted audio (checked after generation, not hard wall-clock limit). Parent-death guard for pilot worker only; not containment of arbitrary descendants. Rebuild exact plan under lock; recheck source, queue, service and plan between takes. New exclusive private .takes directory, STARTED marker, durable WAV + receipt, READY only after full completion and lock exit. Failed run retains partial evidence, no automatic retry/resume. Do not start another heavy job after interruption until manual process review; old clients/queue do not enforce pilot STARTED marker. No production cache changes, no audio effects, no upload. Seven mock-engine tests. Actual model, runtime, license and listening remain unverified. R8 preflight command recognition synchronized; no weakening of tests.

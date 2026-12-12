@@ -28,10 +28,11 @@ DEFAULT_MIN_FREE_GB = 16.0
 HEAVY_SUBCOMMANDS = (
     "synth", "qc", "chunk", "accept", "accept-original", "probe", "bench", "calibrate", "pick-ref", "credits", "passage",
     "ref-compare", "ref-scout", "pron-test", "redo", "headings", "phoneme-check",
-    r"golden\s+render",
+    "assemble", "master", "export", "export-sample",
+    r"decisions\s+apply", r"golden\s+render",
 )
 HEAVY_RE = re.compile(
-    r"whisper|transcri|llama-server|"
+    r"whisper|transcri|llama-server|-m\s+audiobook\.pilot_execute(?:\s|$)|"
     r"-m\s+audiobook\s+(?:" + "|".join(HEAVY_SUBCOMMANDS) + r")(?:\s|$)",
     re.IGNORECASE,
 )

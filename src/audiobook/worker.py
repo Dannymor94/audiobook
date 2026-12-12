@@ -113,6 +113,7 @@ class TimeoutSynth:
         timeout_s: float,
         target: Callable = _worker_loop,
         start_timeout_s: float = 900,
+        restart_on_timeout: bool = True,
     ) -> None:
         import copy
         self._cfg = copy.deepcopy(cfg) if "context_pin" in cfg or "context_config" in cfg else cfg
@@ -125,6 +126,7 @@ class TimeoutSynth:
         self._timeout_s = timeout_s
         self._target = target
         self._start_timeout_s = start_timeout_s
+        self._restart_on_timeout = restart_on_timeout
         self._ctx = mp.get_context("spawn")
         self._p: Any = None
         self._start()
@@ -158,7 +160,8 @@ class TimeoutSynth:
             res = self._out.get(timeout=self._timeout_s)
         except _queue.Empty:
             self._kill()
-            self._start()  # respawn (reloads model) for the next chunk
+            if self._restart_on_timeout:
+                self._start()  # respawn (reloads model) for the next chunk
             return None
         if not res["ok"]:
             # cap_hit: runaway capped in seconds. retry: lead-in trim couldn't find
