@@ -21,7 +21,7 @@ def _sec(out, name, rows):
 
 def test_before_render_copies_cross_section_and_parks_duplicates(tmp_path):
     out = tmp_path / "out"
-    a = _sec(out, "01_a", [{"id": "0001", "hash": "H", "status": "done", "seed": 7, "takes": 3,
+    a = _sec(out, "01_a", [{"id": "0001", "hash": "H", "status": "done", "duration_ms": 10, "seed": 7, "takes": 3,
                             "take_base": 5, "cer": 0.0}])
     _wav(a / "chunks" / "0001.wav", 0.5)
     b = out / "sections" / "02_b"
@@ -43,7 +43,7 @@ def test_before_render_copies_cross_section_and_parks_duplicates(tmp_path):
 
 def test_after_render_fills_dups_or_returns_them(tmp_path):
     out = tmp_path / "out"
-    rows = [{"id": "0001", "hash": "X", "status": "done", "seed": 3},
+    rows = [{"id": "0001", "hash": "X", "status": "done", "duration_ms": 10, "seed": 3},
             {"id": "0002", "hash": "X", "status": "dup"},
             {"id": "0003", "hash": "Z", "status": "dup"}]
     d = _sec(out, "01_a", rows)
@@ -55,11 +55,11 @@ def test_after_render_fills_dups_or_returns_them(tmp_path):
 
 def test_resync_follows_leader_new_take_and_status(tmp_path):
     out = tmp_path / "out"
-    a_rows = [{"id": "0001", "hash": "H", "status": "done", "seed": 99, "takes": 3}]
+    a_rows = [{"id": "0001", "hash": "H", "status": "done", "duration_ms": 10, "seed": 99, "takes": 3}]
     a = _sec(out, "01_a", a_rows)
     _wav(a / "chunks" / "0001.wav", 0.9)                            # leader's better take
     b_rows = [{"id": "0005", "hash": "H", "status": "qc_fail", "seed": 7, "reused_from": "01_a/0001"},
-              {"id": "0006", "hash": "H", "status": "done", "seed": 7, "reused_from": "01_a/0001",
+              {"id": "0006", "hash": "H", "status": "done", "duration_ms": 10, "seed": 7, "reused_from": "01_a/0001",
                "locked": True}]
     b = _sec(out, "02_b", b_rows)
     _wav(b / "chunks" / "0005.wav", 0.1)
@@ -73,7 +73,7 @@ def test_resync_follows_leader_new_take_and_status(tmp_path):
 
 def test_resync_drops_link_when_leader_changed(tmp_path):
     out = tmp_path / "out"
-    a = _sec(out, "01_a", [{"id": "0001", "hash": "NEW", "status": "done"}])
+    a = _sec(out, "01_a", [{"id": "0001", "hash": "NEW", "status": "done", "duration_ms": 10}])
     _wav(a / "chunks" / "0001.wav", 0.3)
     rows = [{"id": "0001", "hash": "H", "status": "done", "reused_from": "01_a/0001"}]
     b = _sec(out, "02_b", rows)
@@ -88,3 +88,49 @@ def test_config_enables_reuse_and_carry():
     from audiobook.chunker import _CARRY
     cfg = yaml.safe_load(Path("config.yaml").read_text(encoding="utf-8"))
     assert reuse.enabled(cfg) and "reused_from" in _CARRY
+
+
+def test_invalid_leader_never_copied(tmp_path):
+    out = tmp_path / "out"
+    a = _sec(out, "01_a", [{"id":"0001","hash":"H","status":"done","duration_ms":10,"seed":3}])
+    (a/"chunks/0001.wav").write_bytes(b"corrupt")
+    rows = [{"id":"0001","hash":"H","status":"pending"}]
+    b = _sec(out,"02_b",rows)
+    assert reuse.before_render(b,rows,out)==(0,0)
+    assert not (b/"chunks/0001.wav").exists()
+    assert rows[0]["status"]=="pending"
+
+
+def test_pending_existing_wav_preserved(tmp_path):
+    import pytest
+    out=tmp_path/"out"
+    a=_sec(out,"01_a",[{"id":"0001","hash":"H","status":"done","duration_ms":10,"seed":3}])
+    _wav(a/"chunks/0001.wav",.2)
+    rows=[{"id":"0001","hash":"H","status":"pending"}]
+    b=_sec(out,"02_b",rows)
+    _wav(b/"chunks/0001.wav",.3)
+    before=(b/"chunks/0001.wav").read_bytes()
+    with pytest.raises(ValueError,match="REUSE_EXISTING_DESTINATION_HOLD"):
+        reuse.before_render(b,rows,out)
+    assert (b/"chunks/0001.wav").read_bytes()==before
+
+
+def test_silent_and_duration_mismatch_excluded(tmp_path):
+    out=tmp_path/"out"
+    for name,value,duration in [("01_a",0,10),("02_b",.3,100)]:
+        a=_sec(out,name,[{"id":"0001","hash":name,"status":"done","duration_ms":duration,"seed":3}])
+        _wav(a/"chunks/0001.wav",value)
+    assert reuse.leaders(out)=={}
+
+
+def test_invalid_leader_resync_preserves_follower(tmp_path):
+    import pytest
+    out=tmp_path/"out"
+    a=_sec(out,"01_a",[{"id":"0001","hash":"H","status":"done","duration_ms":10,"seed":3}])
+    (a/"chunks/0001.wav").write_bytes(b"corrupt")
+    rows=[{"id":"0001","hash":"H","status":"done","reused_from":"01_a/0001"}]
+    b=_sec(out,"02_b",rows);_wav(b/"chunks/0001.wav",.3)
+    before=(b/"chunks/0001.wav").read_bytes()
+    with pytest.raises(ValueError,match="REUSE_SOURCE_INVALID"):
+        reuse.resync(b,rows,out)
+    assert (b/"chunks/0001.wav").read_bytes()==before

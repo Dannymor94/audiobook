@@ -19,10 +19,13 @@ nothing is deleted. The chunk hash is unchanged — no cache reset.
 from __future__ import annotations
 
 import json
-import shutil
+import os
+import re
+import tempfile
 from pathlib import Path
 
 from audiobook import paths
+from audiobook.production_inventory import wav_valid, sha256_file
 
 # Results that belong to the audio; copied leader → follower.
 AUDIO_FIELDS = ("seed", "duration_ms", "cer", "transcript", "flag_words", "ms_per_char",
@@ -39,6 +42,22 @@ def _read(manifest: Path) -> list[dict]:
         return [json.loads(ln) for ln in f if ln.strip()]
 
 
+def _valid_leader(row: dict, chunks: Path) -> bool:
+    """A technical reuse candidate, never a pronunciation approval."""
+    cid = row.get("id")
+    if (not isinstance(cid, str) or not re.fullmatch(r"[0-9]{4,}", cid)
+            or row.get("status") not in DONE or row.get("reused_from")
+            or row.get("seed_provenance") == "unknown"):
+        return False
+    p = chunks / (cid + ".wav")
+    if chunks.is_symlink() or not p.is_file() or not wav_valid(p, row.get("duration_ms")):
+        return False
+    if row.get("locked"):
+        expected = row.get("approved_wav_sha256")
+        return isinstance(expected, str) and sha256_file(p) == expected
+    return True
+
+
 def leaders(out: Path, exclude: str | None = None) -> dict[str, tuple[str, dict]]:
     """hash → (section, row) of a rendered, non-follower chunk with its wav on
     disk, across every section (``exclude`` = section handled separately)."""
@@ -48,21 +67,50 @@ def leaders(out: Path, exclude: str | None = None) -> dict[str, tuple[str, dict]
         if sec == exclude:
             continue
         for r in _read(m):
-            if (r.get("status") in DONE and not r.get("reused_from")
-                    and r.get("seed_provenance") != "unknown"
-                    and (m.parent / "chunks" / f"{r['id']}.wav").exists()):
+            if _valid_leader(r, m.parent / "chunks"):
                 found.setdefault(r["hash"], (sec, r))
     return found
 
 
-def _copy_wav(src: Path, dst: Path) -> bool:
-    """Copy if missing or different bytes. → True if written."""
-    if dst.exists() and dst.stat().st_size == src.stat().st_size \
-            and dst.read_bytes() == src.read_bytes():
-        return False
-    tmp = dst.with_name(dst.name + ".part")
-    shutil.copyfile(src, tmp)
-    tmp.replace(dst)
+def _copy_wav(src: Path, dst: Path, row: dict, *, replace_follower=False) -> bool:
+    """Validate a staged copy, preserve ambiguous destinations, sync before commit."""
+    if not _valid_leader(row, src.parent) or src.name != row["id"] + ".wav":
+        raise ValueError("REUSE_SOURCE_INVALID")
+    if dst.is_symlink() or dst.parent.is_symlink():
+        raise ValueError("REUSE_DESTINATION_INVALID")
+    expected = sha256_file(src)
+    if dst.exists():
+        if dst.is_file() and sha256_file(dst) == expected:
+            return False
+        if not replace_follower or not dst.is_file():
+            raise ValueError("REUSE_EXISTING_DESTINATION_HOLD")
+    # Unique temp; never overwrite a legacy .part left by a previous crash.
+    with tempfile.NamedTemporaryFile(prefix=dst.name+".", suffix=".part",
+                                     dir=dst.parent, delete=False) as f:
+        tmp = Path(f.name)
+        with src.open("rb") as stream:
+            import shutil
+            shutil.copyfileobj(stream, f)
+        f.flush()
+        os.fsync(f.fileno())
+    # Preserve failed temp for local diagnosis, never promote uncertain bytes.
+    if (sha256_file(tmp) != expected or sha256_file(src) != expected
+            or not wav_valid(tmp, row.get("duration_ms"))):
+        raise ValueError("REUSE_COPY_CHANGED")
+    if row.get("locked") and expected != row.get("approved_wav_sha256"):
+        raise ValueError("REUSE_APPROVED_DIGEST_CHANGED")
+    if not replace_follower:
+        # Atomic no-overwrite publication; fail closed if filesystem lacks links.
+        os.link(tmp, dst)
+        tmp.unlink()
+    else:
+        tmp.replace(dst)
+    if os.name == "posix":
+        fd = os.open(dst.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
     return True
 
 
@@ -90,23 +138,24 @@ def before_render(sec_dir: Path, rows: list[dict], out: Path | None = None,
     chunks.mkdir(parents=True, exist_ok=True)
     lead = leaders(out, exclude=sec_dir.name)
     here = {r["hash"]: r for r in rows
-            if r.get("status") in DONE and not r.get("reused_from")
-            and r.get("seed_provenance") != "unknown"
-            and (chunks / f"{r['id']}.wav").exists()}
+            if _valid_leader(r, chunks)}
     copied = parked = 0
     first_pending: set[str] = set()
     for r in rows[:first]:
-        if not _pending(r, (chunks / f"{r['id']}.wav").exists()):
+        destination = chunks / f"{r['id']}.wav"
+        if not _pending(r, destination.exists() or destination.is_symlink()):
             continue
+        if destination.exists() or destination.is_symlink():
+            raise ValueError("REUSE_EXISTING_DESTINATION_HOLD")
         h = r["hash"]
         if h in here and here[h] is not r:
             src = chunks / f"{here[h]['id']}.wav"
-            _copy_wav(src, chunks / f"{r['id']}.wav")
+            _copy_wav(src, chunks / f"{r['id']}.wav", here[h])
             follow(r, here[h], sec_dir.name)
             copied += 1
         elif h in lead:
             ls, lr = lead[h]
-            _copy_wav(out / "sections" / ls / "chunks" / f"{lr['id']}.wav", chunks / f"{r['id']}.wav")
+            _copy_wav(out / "sections" / ls / "chunks" / f"{lr['id']}.wav", chunks / f"{r['id']}.wav", lr)
             follow(r, lr, ls)
             copied += 1
         elif h in first_pending:
@@ -124,18 +173,19 @@ def after_render(sec_dir: Path, rows: list[dict]) -> int:
     whose leader failed goes back to "pending". Mutates ``rows``. → filled."""
     chunks = sec_dir / "chunks"
     done = {r["hash"]: r for r in rows
-            if r.get("status") in DONE and not r.get("reused_from")
-            and r.get("seed_provenance") != "unknown"
-            and (chunks / f"{r['id']}.wav").exists()}
+            if _valid_leader(r, chunks)
     filled = 0
     for r in rows:
-        if r.get("status") != "dup":
+        if r.get("status") != "dup" or r.get("locked"):
             continue
+        destination = chunks / f"{r['id']}.wav"
+        if destination.exists() or destination.is_symlink():
+            raise ValueError("REUSE_EXISTING_DESTINATION_HOLD")
         lead = done.get(r["hash"])
         if lead is None:
             r["status"] = "pending"
             continue
-        _copy_wav(chunks / f"{lead['id']}.wav", chunks / f"{r['id']}.wav")
+        _copy_wav(chunks / f"{lead['id']}.wav", chunks / f"{r['id']}.wav", lead)
         follow(r, lead, sec_dir.name)
         filled += 1
     return filled
@@ -153,6 +203,8 @@ def resync(sec_dir: Path, rows: list[dict], out: Path | None = None) -> int:
         if not src_ref or r.get("locked"):
             continue
         ls, _, lid = src_ref.partition("/")
+        if not re.fullmatch(r"[0-9]{2}_[A-Za-z0-9_]+", ls) or not re.fullmatch(r"[0-9]{4,}", lid):
+            raise ValueError("REUSE_INVALID_REFERENCE")
         if ls == sec_dir.name:
             by_id = {x["id"]: x for x in rows}
         else:
@@ -166,7 +218,9 @@ def resync(sec_dir: Path, rows: list[dict], out: Path | None = None) -> int:
                 or lead.get("seed_provenance") == "unknown"):
             r.pop("reused_from", None)          # leader gone/changed: stand alone
             continue
-        wrote = _copy_wav(src, chunks / f"{r['id']}.wav")
+        if not _valid_leader(lead, src.parent):
+            raise ValueError("REUSE_SOURCE_INVALID")
+        wrote = _copy_wav(src, chunks / f"{r['id']}.wav", lead, replace_follower=True)
         before = {k: r.get(k) for k in AUDIO_FIELDS}
         follow(r, lead, ls)
         if wrote or before != {k: r.get(k) for k in AUDIO_FIELDS}:
