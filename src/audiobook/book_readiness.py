@@ -89,7 +89,7 @@ def summarize(source, names, inventories, recoveries, queue, skip, *, orphan_dir
                          quality="not_evaluated",assembly_provenance="not_evaluated"))
     active=[r for r in rows if r["state"]!="excluded_review"]
     known=[r for r in active if r["state"] in ("technical_audio_complete","render_candidate",
-           "audio_review_required","duplicate_review","recovery_hold","inventory_mismatch")
+           "audio_review_required","duplicate_review","recovery_hold")
            and r["chunks"] is not None]
     totals=Counter(r["state"] for r in rows)
     return dict(policy=POLICY,sections=len(rows),section_states=dict(totals),

@@ -1,9 +1,10 @@
+from collections import Counter
 from audiobook.book_readiness import summarize, format_report
 import pytest
 
 
 def source(*rows):
-    return dict(rows=list(rows),layers={"norm":len(rows)},source_issue_counts={})
+    return dict(rows=list(rows),layers={"norm":len(rows)},issue_counts=dict(Counter(x for row in rows for x in row['issues'])))
 
 
 def row(i,issues=(),**kwargs):
@@ -63,6 +64,7 @@ def test_mismatched_inventory_fails_closed():
     r=summarize(source(row("01")),["01_a"],{"01_a":inv({"existing_candidate":2})},
                 {"01_a":rec(1)},{},set())
     assert r["rows"][0]["state"]=="inventory_mismatch"
+    assert not r["chunk_denominator_complete"]
 
 
 def test_reject_wrong_section_identity():
