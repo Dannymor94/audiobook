@@ -119,7 +119,8 @@ def run(*,workers=1,expected_sections=None,remaining_audio_bytes=None):
             verify_lock()
             if queue_audit(paths.OUT/"queue")!=before:
                 raise Hold("QUEUE_CHANGED_DURING_DIAGNOSTIC")
-            report["diagnostic_complete"]=True
+        # Only complete after the lock context's final identity verification.
+        report["diagnostic_complete"]=True
     except Hold as exc:
         blockers.append(str(exc))
     except (Exception,SystemExit):

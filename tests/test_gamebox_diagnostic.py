@@ -92,3 +92,17 @@ def test_queue_change_disallows_complete_report(tmp_path,monkeypatch):
     r=d.run(expected_sections=["01_fixture"])
     assert "QUEUE_CHANGED_DURING_DIAGNOSTIC" in r["blockers"]
     assert not r["diagnostic_complete"]
+
+
+def test_lock_change_on_exit_never_completes(tmp_path,monkeypatch):
+    setup(tmp_path,monkeypatch)
+    stub_checks(monkeypatch)
+    from contextlib import contextmanager
+    @contextmanager
+    def changed(out):
+        yield lambda:None
+        raise d.Hold("LOCK_IDENTITY_CHANGED")
+    monkeypatch.setattr(d,"diagnostic_lock",changed)
+    r=d.run(expected_sections=["01_fixture"])
+    assert "LOCK_IDENTITY_CHANGED" in r["blockers"]
+    assert not r["diagnostic_complete"] and r["state"]=="hold"
