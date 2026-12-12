@@ -107,7 +107,7 @@ def run(*,expected_sections=None,remaining_audio_bytes=None):
         # Keep the report aggregate-only. No model context hash or raw paths.
         checks=result.get("checks",{})
         summary={"state":result["state"],"diagnostic_complete":result["diagnostic_complete"]}
-        for key in ("queue","resources","ffmpeg_available","transaction_evidence"):
+        for key in ("queue","resources","ffmpeg_available","transaction_evidence","pilot_recovery"):
             if key in checks:
                 summary[key]=checks[key]
         if "book" in checks:

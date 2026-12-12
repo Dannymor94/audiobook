@@ -118,6 +118,11 @@ def run(*,workers=1,expected_sections=None,remaining_audio_bytes=None):
             queue_bytes=queue_snapshot(paths.OUT/"queue")
             if queue_audit(paths.OUT/"queue")!=before:
                 raise Hold("QUEUE_CHANGED_DURING_DIAGNOSTIC")
+            stage="pilot_recovery"
+            from audiobook.pilot_recovery import audit as pilot_audit
+            checks["pilot_recovery"]=pilot_audit(paths.OUT,verify_audio=True)
+            if checks["pilot_recovery"]["review_required"]:
+                raise Hold("PILOT_RECOVERY_REVIEW")
             stage="configuration"
             from audiobook.__main__ import load_config
             config=load_config()

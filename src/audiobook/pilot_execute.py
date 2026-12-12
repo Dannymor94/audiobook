@@ -101,6 +101,9 @@ def run(tag,pin,*,approved):
         if any(queue.get(k,0) for k in gd.QUEUE_HOLDS):
             raise ValueError("PILOT_QUEUE_HOLD")
         queue_pin=gd.queue_snapshot(paths.OUT/"queue")
+        from audiobook.pilot_recovery import audit as pilot_audit
+        if pilot_audit(paths.OUT,verify_audio=True)["review_required"]:
+            raise ValueError("PILOT_RECOVERY_REVIEW")
         from audiobook.__main__ import load_config,config_path
         from audiobook.synth import prepare_synth_text,row_leadin,worker_config
         from audiobook.worker import TimeoutSynth

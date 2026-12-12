@@ -286,6 +286,9 @@ def require_manual_queue_quiescence(root: Path) -> None:
         raise SystemExit("QUEUE_INTEGRITY_BLOCKED")
     if _queue_integrity_errors(pending, done):
         raise SystemExit("QUEUE_INTEGRITY_BLOCKED")
+    from audiobook.pilot_recovery import audit as pilot_audit
+    if pilot_audit(root.parent)["review_required"]:
+        raise SystemExit("PILOT_RECOVERY_REVIEW")
     try:
         if any(_read_json(p).get("status") == "running" for p in pending.glob("*.json")):
             raise SystemExit("MANUAL_QUEUE_RECOVERY_HOLD")
@@ -622,6 +625,10 @@ def _drain(root: Path | None, runner: Runner | None, poll: float,
         if errors:
             say(f"QUEUE_INTEGRITY_BLOCKED: {errors}; записи сохранены")
             return _DrainResult(1, 0, errors, drained=False)
+        from audiobook.pilot_recovery import audit as pilot_audit
+        if pilot_audit(root.parent)["review_required"]:
+            say("PILOT_RECOVERY_REVIEW: preserve interrupted pilot evidence")
+            return _DrainResult(1,0,0,drained=False)
         # In guarded research mode, never infer tree quiescence from a dead
         # direct PID. Keep the durable running record for operator review.
         from audiobook import process_guard
