@@ -596,6 +596,8 @@ def _render_group_worker(wcfg, timeout_s, sentinel, retries, group,
     PARENT owns the manifest — workers never touch it, so parallel workers cannot
     race on it. wcfg["num_workers"] tells the TimeoutSynth child how to divide
     CPU threads. Ends with a ``None`` sentinel."""
+    from audiobook.process_guard import guard_spawn_parent
+    guard_spawn_parent()
     import soundfile as sf
     from audiobook.pronounce import load_table
     from audiobook.worker import TimeoutSynth

@@ -26,6 +26,8 @@ def _worker_loop(cfg: dict, in_q, out_q) -> None:
     model is loaded, then for each task a {"ok": True, "wav": ndarray} or
     {"ok": False, "error": repr}. A ``None`` task ends the loop.
     """
+    from audiobook.process_guard import guard_spawn_parent
+    guard_spawn_parent()
     require_gamebox()
     # Pin the BLAS backend's thread count BEFORE torch is imported. On macOS
     # torch uses Accelerate/vecLib, whose threading is NOT governed by

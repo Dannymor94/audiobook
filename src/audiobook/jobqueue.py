@@ -375,6 +375,10 @@ def subprocess_runner(job: dict, log_path: Path,
         if job.get("config"):
             log.write(f"# config: {job['config']}\n")
         log.flush()
+        from audiobook import process_guard
+        if process_guard.enabled():
+            return process_guard.gated_run(cmd,on_start=on_start,cwd=str(paths.ROOT),
+                                           stdout=log,stderr=subprocess.STDOUT,env=env)
         proc = subprocess.Popen(cmd, cwd=str(paths.ROOT), stdout=log,
                                 stderr=subprocess.STDOUT, env=env)
         if on_start is not None:
@@ -599,6 +603,13 @@ def _drain(root: Path | None, runner: Runner | None, poll: float,
         if errors:
             say(f"QUEUE_INTEGRITY_BLOCKED: {errors}; записи сохранены")
             return _DrainResult(1, 0, errors, drained=False)
+        # In guarded research mode, never infer tree quiescence from a dead
+        # direct PID. Keep the durable running record for operator review.
+        from audiobook import process_guard
+        if process_guard.enabled() and any(
+                _read_json(p).get("status")=="running" for p in pending.glob("*.json")):
+            say("PROCESS_GUARD_RECOVERY_HOLD: running records require local review")
+            return _DrainResult(1,0,0,drained=False)
         # The lock is ours, so a job still marked running belongs to a dead
         # worker — but its child may have outlived it.
         failed, live = _recover(pending, done, say, alive, requeue, notifier)
@@ -633,6 +644,11 @@ def _drain(root: Path | None, runner: Runner | None, poll: float,
                 else:
                     code = int(runner(job, log_path))
             except Exception as e:  # noqa: BLE001
+                if process_guard.enabled():
+                    # Preserve the running marker, including any durable PID.
+                    # Never move to the next task after a supervision failure.
+                    say("PROCESS_GUARD_RUN_HOLD: running record retained")
+                    return _DrainResult(1,n_done,failed+1,drained=False)
                 code = -1
                 job["error"] = f"{type(e).__name__}: {e}"
             job.update(exit_code=code, status="done" if code == 0 else "failed", finished=_now())
