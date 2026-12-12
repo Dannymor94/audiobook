@@ -1,0 +1,658 @@
+{
+  "policy": "frozen-human-stress-v1",
+  "scope": "public_synthetic_research_only",
+  "source_repository": "Dannymor94/audiobook-listen",
+  "sources": [
+    {
+      "test": "V08",
+      "run": 48397834646,
+      "ratings_commit": "0af9f4e6a3620c9df55f4f2532ba2458ad9b44a0",
+      "ratings_path": "lab/ratings/v08-48397834646.json",
+      "ratings_blob_sha": "18364fff02951fbff510f1a305d3e9677fe8bc97",
+      "manifest_commit": "b1910e17be55dedd820a76c1189b743cb9b7252e",
+      "manifest_path": "tests/v08-stress-review/48397834646/manifest.json",
+      "manifest_blob_sha": "2702c3987916deffde1a2ac578cdb00e9740fd3b",
+      "rows": [
+        {
+          "sample": "1",
+          "sha256": "574bf36d4b5af9337582dc109fa6fdb30e5fff1de4a100d967e0f668d3d77f42",
+          "raw_rating": {
+            "id": 1,
+            "word": "замок",
+            "audio_sha256": "574bf36d4b5af9337582dc109fa6fdb30e5fff1de4a100d967e0f668d3d77f42",
+            "rating": "wrong",
+            "note": ""
+          },
+          "manifest_audio": "01.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "2",
+          "sha256": "f045a50b73a2bf5c4e44b4590ba38cd20e8cbdf63665ecd2f3d8bca3d44c3a2c",
+          "raw_rating": {
+            "id": 2,
+            "word": "замок",
+            "audio_sha256": "f045a50b73a2bf5c4e44b4590ba38cd20e8cbdf63665ecd2f3d8bca3d44c3a2c",
+            "rating": "correct",
+            "note": ""
+          },
+          "manifest_audio": "02.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "3",
+          "sha256": "dc549ba1c3de103adc4b992d6835b66780204d4cf92f627ebc6ac60b42085d95",
+          "raw_rating": {
+            "id": 3,
+            "word": "мука",
+            "audio_sha256": "dc549ba1c3de103adc4b992d6835b66780204d4cf92f627ebc6ac60b42085d95",
+            "rating": "correct",
+            "note": ""
+          },
+          "manifest_audio": "03.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "4",
+          "sha256": "88017d17a798a0c26481fdb49bb18c897156919c91aa6742860a2c1730cc295c",
+          "raw_rating": {
+            "id": 4,
+            "word": "муку",
+            "audio_sha256": "88017d17a798a0c26481fdb49bb18c897156919c91aa6742860a2c1730cc295c",
+            "rating": "wrong",
+            "note": ""
+          },
+          "manifest_audio": "04.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "5",
+          "sha256": "4b5aeaf7b5e31ce8e2727f793b43dd82ed3a76ec11cd77d6181881451caa4c37",
+          "raw_rating": {
+            "id": 5,
+            "word": "орган",
+            "audio_sha256": "4b5aeaf7b5e31ce8e2727f793b43dd82ed3a76ec11cd77d6181881451caa4c37",
+            "rating": "wrong",
+            "note": ""
+          },
+          "manifest_audio": "05.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "6",
+          "sha256": "5f5ed38fbe721299fbaa728f83de8625c1d60be69bca989778d6a76a55cdc351",
+          "raw_rating": {
+            "id": 6,
+            "word": "органом",
+            "audio_sha256": "5f5ed38fbe721299fbaa728f83de8625c1d60be69bca989778d6a76a55cdc351",
+            "rating": "correct",
+            "note": ""
+          },
+          "manifest_audio": "06.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "7",
+          "sha256": "c293c8d6e13bb1f70a3007dbac2dc70428cab4e5bda6108f570d893b1162f497",
+          "raw_rating": {
+            "id": 7,
+            "word": "каталог",
+            "audio_sha256": "c293c8d6e13bb1f70a3007dbac2dc70428cab4e5bda6108f570d893b1162f497",
+            "rating": "correct",
+            "note": ""
+          },
+          "manifest_audio": "07.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "8",
+          "sha256": "ec8dd57493648639aa80f60bb5404786e781e029c6b6f48956239fa86bd476de",
+          "raw_rating": {
+            "id": 8,
+            "word": "договор",
+            "audio_sha256": "ec8dd57493648639aa80f60bb5404786e781e029c6b6f48956239fa86bd476de",
+            "rating": "correct",
+            "note": ""
+          },
+          "manifest_audio": "08.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "9",
+          "sha256": "fd42eb3d65b35fb575f5d2e7daa2c9aaa70f17cc3d44e1c4c37cdce5e1626cb6",
+          "raw_rating": {
+            "id": 9,
+            "word": "барсуки",
+            "audio_sha256": "fd42eb3d65b35fb575f5d2e7daa2c9aaa70f17cc3d44e1c4c37cdce5e1626cb6",
+            "rating": "correct",
+            "note": ""
+          },
+          "manifest_audio": "09.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "10",
+          "sha256": "21616b3dbc46df5eec448a490b45b2967fbdb6e3ccc4c9e252d5e1e669a883e0",
+          "raw_rating": {
+            "id": 10,
+            "word": "звонит",
+            "audio_sha256": "21616b3dbc46df5eec448a490b45b2967fbdb6e3ccc4c9e252d5e1e669a883e0",
+            "rating": "correct",
+            "note": ""
+          },
+          "manifest_audio": "10.wav",
+          "asr_exact": null,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        }
+      ]
+    },
+    {
+      "test": "V09-existing",
+      "run": 48386244584,
+      "ratings_commit": "cf4e04fbd64fa36eed6d5cd3c935cea52bc5105d",
+      "ratings_path": "lab/ratings/v09-48386244584.json",
+      "ratings_blob_sha": "696d81d91bbd000f74ba7c1a428c9d4daeefc821",
+      "manifest_commit": "b1c4723a224d082c1baac12b257e7442dd975fbf",
+      "manifest_path": "tests/v09-existing-stress/48386244584/manifest.json",
+      "manifest_blob_sha": "4e6d6aa02fe9d897e5dfc214a53016a6bb935f97",
+      "rows": [
+        {
+          "sample": "1-A",
+          "sha256": "7f4b3829c4b5813ba4f5a37743af1cad4c93b2dfdfe0704b8c55a7a8cf808524",
+          "raw_rating": {
+            "group": 1,
+            "label": "A",
+            "sha256": "7f4b3829c4b5813ba4f5a37743af1cad4c93b2dfdfe0704b8c55a7a8cf808524",
+            "rating": "wrong"
+          },
+          "manifest_audio": "01-A.wav",
+          "asr_exact": true,
+          "source_id": "01-uppercase",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "1-B",
+          "sha256": "c07e83181f839667f0bf73fd2352937f302563c6e18e9458df4121643c81b81f",
+          "raw_rating": {
+            "group": 1,
+            "label": "B",
+            "sha256": "c07e83181f839667f0bf73fd2352937f302563c6e18e9458df4121643c81b81f",
+            "rating": "wrong"
+          },
+          "manifest_audio": "01-B.wav",
+          "asr_exact": true,
+          "source_id": "01-plain",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "4-A",
+          "sha256": "88d7c52d1dfef62ad6ca4fbb25bdb55959091ad3e6187ff35a17567d5f286a8e",
+          "raw_rating": {
+            "group": 4,
+            "label": "A",
+            "sha256": "88d7c52d1dfef62ad6ca4fbb25bdb55959091ad3e6187ff35a17567d5f286a8e",
+            "rating": "wrong"
+          },
+          "manifest_audio": "04-A.wav",
+          "asr_exact": true,
+          "source_id": "04-plain",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "4-B",
+          "sha256": "925d4fb76add54da199e247a424ae8b3ff01e9a1e48b6513627b55bc358c5b87",
+          "raw_rating": {
+            "group": 4,
+            "label": "B",
+            "sha256": "925d4fb76add54da199e247a424ae8b3ff01e9a1e48b6513627b55bc358c5b87",
+            "rating": "correct"
+          },
+          "manifest_audio": "04-B.wav",
+          "asr_exact": true,
+          "source_id": "04-uppercase",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "5-A",
+          "sha256": "01d77463e60c7a04734f60ff1bc3087b03908c30901d741609c3f4750557d6c1",
+          "raw_rating": {
+            "group": 5,
+            "label": "A",
+            "sha256": "01d77463e60c7a04734f60ff1bc3087b03908c30901d741609c3f4750557d6c1",
+            "rating": "wrong"
+          },
+          "manifest_audio": "05-A.wav",
+          "asr_exact": false,
+          "source_id": "05-uppercase",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "5-B",
+          "sha256": "b66c0b495bef933f870f9ffa0213aa397609bacb57ec5caac454d88d1c4742c3",
+          "raw_rating": {
+            "group": 5,
+            "label": "B",
+            "sha256": "b66c0b495bef933f870f9ffa0213aa397609bacb57ec5caac454d88d1c4742c3",
+            "rating": "wrong"
+          },
+          "manifest_audio": "05-B.wav",
+          "asr_exact": true,
+          "source_id": "05-plain",
+          "adjudication": "unambiguous"
+        }
+      ]
+    },
+    {
+      "test": "V10-CF",
+      "run": 48629726664,
+      "ratings_commit": "8c2e59c46685aeb23dc8c9bd3937976da3d716bf",
+      "ratings_path": "lab/ratings/v10-48629726664.json",
+      "ratings_blob_sha": "183d417bfc3e5cdaa59f539641ee41845d4a3134",
+      "manifest_commit": "a0c084bc9cafd3df8bc2a13ed1bc79db43ec93bc",
+      "manifest_path": "tests/v10-cf/48629726664/manifest.json",
+      "manifest_blob_sha": "0c947ca059dcc915d3b31159d87039b64641cf22",
+      "rows": [
+        {
+          "sample": "1",
+          "sha256": "ef00ed26e078ccc6736fc14a16aebf10fd7c9b9c0f347137e898bd1c2fa6d6e5",
+          "raw_rating": {
+            "id": 1,
+            "sha256": "ef00ed26e078ccc6736fc14a16aebf10fd7c9b9c0f347137e898bd1c2fa6d6e5",
+            "stress": "correct"
+          },
+          "manifest_audio": "01.wav",
+          "asr_exact": true,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "2",
+          "sha256": "1da48b52c67ecdd03c2bb2430dc94acf078569770a32b25b7b4c4577d50bdb11",
+          "raw_rating": {
+            "id": 2,
+            "sha256": "1da48b52c67ecdd03c2bb2430dc94acf078569770a32b25b7b4c4577d50bdb11",
+            "stress": "correct"
+          },
+          "manifest_audio": "02.wav",
+          "asr_exact": true,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "3",
+          "sha256": "5710907edafa784350178cd9603823e78b48df0027e71aa71869d8d738ba7b56",
+          "raw_rating": {
+            "id": 3,
+            "sha256": "5710907edafa784350178cd9603823e78b48df0027e71aa71869d8d738ba7b56",
+            "stress": "correct"
+          },
+          "manifest_audio": "03.wav",
+          "asr_exact": false,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "4",
+          "sha256": "03e0dd235470549df218b020c4eb24973bd7dee6a1b467d1aaf39e5cc19d788c",
+          "raw_rating": {
+            "id": 4,
+            "sha256": "03e0dd235470549df218b020c4eb24973bd7dee6a1b467d1aaf39e5cc19d788c",
+            "stress": "correct"
+          },
+          "manifest_audio": "04.wav",
+          "asr_exact": true,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "5",
+          "sha256": "223b5b357c2d97442db97ed8be37ee15ca6a362f0234fd355bf6cf055216db66",
+          "raw_rating": {
+            "id": 5,
+            "sha256": "223b5b357c2d97442db97ed8be37ee15ca6a362f0234fd355bf6cf055216db66",
+            "stress": "correct"
+          },
+          "manifest_audio": "05.wav",
+          "asr_exact": true,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "6",
+          "sha256": "dd0a19f89dbb4e19cc2865cbbef6b4b05987430ff8ff588c7f6213a6c0e00b3c",
+          "raw_rating": {
+            "id": 6,
+            "sha256": "dd0a19f89dbb4e19cc2865cbbef6b4b05987430ff8ff588c7f6213a6c0e00b3c",
+            "stress": "correct"
+          },
+          "manifest_audio": "06.wav",
+          "asr_exact": false,
+          "source_id": null,
+          "adjudication": "unambiguous"
+        }
+      ]
+    },
+    {
+      "test": "V11-CF",
+      "run": 48645389437,
+      "ratings_commit": "183ab88dd6d6b2df21c537e3d74eccd52dc18339",
+      "ratings_path": "lab/ratings/v11-48645389437.json",
+      "ratings_blob_sha": "dfa29843afa7a375e2eb4b289e290a291c6d80d8",
+      "manifest_commit": "3880fea33970ba797555ddce5735104abc33b2af",
+      "manifest_path": "tests/v11-cf/48645389437/manifest.json",
+      "manifest_blob_sha": "b4e6df50cc6d7005793c96b84194d19bc179871b",
+      "rows": [
+        {
+          "sample": "1",
+          "sha256": "d0daeb4aa5d2874a01597808cd8389e9a1e3bc9382c060f48bb478e1001aa08c",
+          "raw_rating": {
+            "id": 1,
+            "sha256": "d0daeb4aa5d2874a01597808cd8389e9a1e3bc9382c060f48bb478e1001aa08c",
+            "stress": "correct"
+          },
+          "manifest_audio": "01.wav",
+          "asr_exact": true,
+          "source_id": "v11-01",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "2",
+          "sha256": "1f055b9e971e1d8a8628b5899bce1c3570dd7691db11a63121a2445f493210f1",
+          "raw_rating": {
+            "id": 2,
+            "sha256": "1f055b9e971e1d8a8628b5899bce1c3570dd7691db11a63121a2445f493210f1",
+            "stress": "correct"
+          },
+          "manifest_audio": "02.wav",
+          "asr_exact": true,
+          "source_id": "v11-02",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "3",
+          "sha256": "7c160135d5436a616a5e4e4aff61612ce47508aa0b79e024e2fb35977be6bf26",
+          "raw_rating": {
+            "id": 3,
+            "sha256": "7c160135d5436a616a5e4e4aff61612ce47508aa0b79e024e2fb35977be6bf26",
+            "stress": "correct"
+          },
+          "manifest_audio": "03.wav",
+          "asr_exact": false,
+          "source_id": "v11-03",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "4",
+          "sha256": "b423f142c629b57b8506c7a972086363e024c96025ebec4cff6066f83fa33f7b",
+          "raw_rating": {
+            "id": 4,
+            "sha256": "b423f142c629b57b8506c7a972086363e024c96025ebec4cff6066f83fa33f7b",
+            "stress": "correct"
+          },
+          "manifest_audio": "04.wav",
+          "asr_exact": true,
+          "source_id": "v11-04",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "5",
+          "sha256": "d2e869d9fda08db35ee07d7581ea75e5c876bb591ae6f0baabab5f7c84f0b6b5",
+          "raw_rating": {
+            "id": 5,
+            "sha256": "d2e869d9fda08db35ee07d7581ea75e5c876bb591ae6f0baabab5f7c84f0b6b5",
+            "stress": "correct"
+          },
+          "manifest_audio": "05.wav",
+          "asr_exact": true,
+          "source_id": "v11-05",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "6",
+          "sha256": "7700ea7dc1e7af25b4e10504930d80f4b62bb97c50bd6b2932b224fd46eeedd7",
+          "raw_rating": {
+            "id": 6,
+            "sha256": "7700ea7dc1e7af25b4e10504930d80f4b62bb97c50bd6b2932b224fd46eeedd7",
+            "stress": "correct"
+          },
+          "manifest_audio": "06.wav",
+          "asr_exact": true,
+          "source_id": "v11-06",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "7",
+          "sha256": "223e51710f5729cf1a81a3b166d7a14fc8e9b89f232f9facf9b8e1ef88956be1",
+          "raw_rating": {
+            "id": 7,
+            "sha256": "223e51710f5729cf1a81a3b166d7a14fc8e9b89f232f9facf9b8e1ef88956be1",
+            "stress": "correct"
+          },
+          "manifest_audio": "07.wav",
+          "asr_exact": false,
+          "source_id": "v11-07",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "8",
+          "sha256": "80ff3fea8578358b78a7e7b3f99e0d52a192f6e704fc0c0fbd044167f6329ff0",
+          "raw_rating": {
+            "id": 8,
+            "sha256": "80ff3fea8578358b78a7e7b3f99e0d52a192f6e704fc0c0fbd044167f6329ff0",
+            "stress": "correct"
+          },
+          "manifest_audio": "08.wav",
+          "asr_exact": true,
+          "source_id": "v11-08",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "9",
+          "sha256": "08c02d0d19c4d71ba52ab01d8a452c9671ccb2b08f49c2da5f3336093ac16806",
+          "raw_rating": {
+            "id": 9,
+            "sha256": "08c02d0d19c4d71ba52ab01d8a452c9671ccb2b08f49c2da5f3336093ac16806",
+            "stress": "correct"
+          },
+          "manifest_audio": "09.wav",
+          "asr_exact": false,
+          "source_id": "v11-09",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "10",
+          "sha256": "0538dbc818688e3367adc23dd1b69d422960a82dfcf5d4faa572de1fe55174a2",
+          "raw_rating": {
+            "id": 10,
+            "sha256": "0538dbc818688e3367adc23dd1b69d422960a82dfcf5d4faa572de1fe55174a2",
+            "stress": "correct"
+          },
+          "manifest_audio": "10.wav",
+          "asr_exact": false,
+          "source_id": "v11-10",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "11",
+          "sha256": "9eaa05a4fb58e10a415e68294caed94daacf11369f57fb843fd4de8e333bea31",
+          "raw_rating": {
+            "id": 11,
+            "sha256": "9eaa05a4fb58e10a415e68294caed94daacf11369f57fb843fd4de8e333bea31",
+            "stress": "correct"
+          },
+          "manifest_audio": "11.wav",
+          "asr_exact": false,
+          "source_id": "v11-11",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "12",
+          "sha256": "ef0eee5071de865e5b2df6e9cdcfcfc6b505b7f32d0069e1a11155192fe9e1ff",
+          "raw_rating": {
+            "id": 12,
+            "sha256": "ef0eee5071de865e5b2df6e9cdcfcfc6b505b7f32d0069e1a11155192fe9e1ff",
+            "stress": "correct"
+          },
+          "manifest_audio": "12.wav",
+          "asr_exact": true,
+          "source_id": "v11-12",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "13",
+          "sha256": "b46c3f39243a1fb21a809c91760f86836d651e9cd199aec06d194a56800c93b6",
+          "raw_rating": {
+            "id": 13,
+            "sha256": "b46c3f39243a1fb21a809c91760f86836d651e9cd199aec06d194a56800c93b6",
+            "stress": "correct"
+          },
+          "manifest_audio": "13.wav",
+          "asr_exact": false,
+          "source_id": "repair-03-73",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "14",
+          "sha256": "3fff476b1648dd103f345b8afbf80a41dd90d80f8c35439d915b6730ed61c089",
+          "raw_rating": {
+            "id": 14,
+            "sha256": "3fff476b1648dd103f345b8afbf80a41dd90d80f8c35439d915b6730ed61c089",
+            "stress": "correct"
+          },
+          "manifest_audio": "14.wav",
+          "asr_exact": true,
+          "source_id": "repair-06-73",
+          "adjudication": "unambiguous"
+        }
+      ]
+    },
+    {
+      "test": "V15-CF",
+      "run": 48840428876,
+      "ratings_commit": "b61f0b217da736789896478452769cfff2b532d4",
+      "ratings_path": "lab/ratings/v15-48840428876.json",
+      "ratings_blob_sha": "f536abc444ca4bbc231ec4168ce76fee09981dc4",
+      "manifest_commit": "ffee07ad8d9342b6da719e0814129a720c8d3152",
+      "manifest_path": "tests/v15-cf/48840428876/manifest.json",
+      "manifest_blob_sha": "59e27e70c146ef5ac14487635db165d3cb3d9f00",
+      "rows": [
+        {
+          "sample": "1",
+          "sha256": "445e789cc5134b3e4e5aadcbc534695ee43107f4b3476d2771a3e689a1388a94",
+          "raw_rating": {
+            "id": 1,
+            "sha256": "445e789cc5134b3e4e5aadcbc534695ee43107f4b3476d2771a3e689a1388a94",
+            "stress": "correct"
+          },
+          "manifest_audio": "01.wav",
+          "asr_exact": true,
+          "source_id": "h01",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "3",
+          "sha256": "8dd73f7093cfc02b3dcac2255059a2dfc6bf638537c5701a270949416f5bafc3",
+          "raw_rating": {
+            "id": 3,
+            "sha256": "8dd73f7093cfc02b3dcac2255059a2dfc6bf638537c5701a270949416f5bafc3",
+            "note": "Ирис (ирИс)",
+            "lexical": "correct",
+            "stress": "wrong"
+          },
+          "manifest_audio": "03.wav",
+          "asr_exact": false,
+          "source_id": "h03",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "4",
+          "sha256": "03b64f74d3e2a943ce3c46a7cb1a0a9a28e06f5bc9d625158f35e9ac6375106c",
+          "raw_rating": {
+            "id": 4,
+            "sha256": "03b64f74d3e2a943ce3c46a7cb1a0a9a28e06f5bc9d625158f35e9ac6375106c",
+            "stress": "correct",
+            "lexical": "correct"
+          },
+          "manifest_audio": "04.wav",
+          "asr_exact": false,
+          "source_id": "h04",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "6",
+          "sha256": "23f1075efba56c5115b5fc2520882893fbc75ded266943f7df11416b6b21f60e",
+          "raw_rating": {
+            "id": 6,
+            "sha256": "23f1075efba56c5115b5fc2520882893fbc75ded266943f7df11416b6b21f60e",
+            "stress": "correct"
+          },
+          "manifest_audio": "06.wav",
+          "asr_exact": true,
+          "source_id": "h06",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "7",
+          "sha256": "b8c44a8dcdb58959aa5a35419035d78b1a993346d9881e13c2a2598acd5ade88",
+          "raw_rating": {
+            "id": 7,
+            "sha256": "b8c44a8dcdb58959aa5a35419035d78b1a993346d9881e13c2a2598acd5ade88",
+            "stress": "correct",
+            "lexical": "correct"
+          },
+          "manifest_audio": "07.wav",
+          "asr_exact": false,
+          "source_id": "h07",
+          "adjudication": "unambiguous"
+        },
+        {
+          "sample": "9",
+          "sha256": "ac3c4548884eed7ffb7e8b0cd3eca3ec1f43916e967ed9800fc3b612ddeebe56",
+          "raw_rating": {
+            "id": 9,
+            "sha256": "ac3c4548884eed7ffb7e8b0cd3eca3ec1f43916e967ed9800fc3b612ddeebe56",
+            "stress": "wrong",
+            "note": "исчЕрпать",
+            "lexical": "correct"
+          },
+          "manifest_audio": "09.wav",
+          "asr_exact": false,
+          "source_id": "n01",
+          "adjudication": "ambiguous"
+        },
+        {
+          "sample": "10",
+          "sha256": "3b3b73e8ce15672ce20335b49e05577532ecf67f3e15ea2df65ebf70977b1c04",
+          "raw_rating": {
+            "id": 10,
+            "sha256": "3b3b73e8ce15672ce20335b49e05577532ecf67f3e15ea2df65ebf70977b1c04",
+            "stress": "correct"
+          },
+          "manifest_audio": "10.wav",
+          "asr_exact": false,
+          "source_id": "n02",
+          "adjudication": "unambiguous"
+        }
+      ]
+    }
+  ]
+}
