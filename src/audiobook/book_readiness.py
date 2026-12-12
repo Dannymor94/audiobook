@@ -194,6 +194,14 @@ def run(config, *, expected_sections=None):
     result=summarize(source,sorted(names),inventories,recoveries,q,skip,orphan_dirs=orphans,
                      expected_sections=expected_sections)
     result["audio_scan_skipped_live_queue"]=live
+    if live:
+        result["transaction_storage"]={"state":"skipped_live_queue"}
+    else:
+        from audiobook.render_transaction import storage_audit
+        try:
+            result["transaction_storage"]={"state":"observed",**storage_audit(paths.OUT/"sections")}
+        except OSError:
+            result["transaction_storage"]={"state":"read_error"}
     return result
 
 
@@ -223,6 +231,8 @@ def format_report(report):
     lines.append("Очередь: "+json.dumps(report["queue"],ensure_ascii=False))
     if report["queue_hold"]:
         lines.append("Очередь требует проверки; автоматический запуск запрещён.")
+    if "transaction_storage" in report:
+        lines.append("Временные файлы: "+json.dumps(report["transaction_storage"],ensure_ascii=False))
     lines.append("Независимый список разделов: "+report["expected_section_inventory_state"])
     lines.append("Полнота знаменателя: "+("да" if report["chunk_denominator_complete"] else "нет"))
     lines.append("Качество речи и происхождение сборки не оценены; разрешение на рендер/выпуск не выдано.")

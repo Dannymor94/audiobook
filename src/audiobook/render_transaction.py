@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import tempfile
 
 from audiobook.durability import sync_directory
@@ -21,6 +22,58 @@ CID = re.compile(r"[0-9]{4,}")
 HASH = re.compile(r"[0-9a-f]{40}")
 SHA = re.compile(r"[0-9a-f]{64}")
 MAX_BYTES = 128 * 1024**2
+# Research transaction mode supports at most two workers. Retain recovery
+# evidence; reserve headroom for two stage and two publication copies.
+DISK_FLOOR_BYTES = 2 * 1024**3 + 4 * MAX_BYTES
+
+
+def require_disk_headroom(path, additional_bytes):
+    if type(additional_bytes) is not int or not 0<additional_bytes<=MAX_BYTES:
+        raise ValueError("INVALID_TRANSACTION_DISK_REQUEST")
+    if shutil.disk_usage(path).free < DISK_FLOOR_BYTES + additional_bytes:
+        raise ValueError("TRANSACTION_DISK_HEADROOM_HOLD")
+
+
+def storage_audit(sections):
+    """Count retained transaction and partial-file logical bytes, never delete.
+
+    Unknown links or non-regular objects are reported, not followed.
+    Caller must stop writers; counts are not a physical allocation guarantee.
+    """
+    import stat
+    totals=dict(transaction_files=0,transaction_bytes=0,partial_files=0,
+                partial_bytes=0,unsafe_entries=0)
+    def visit(path,kind):
+        info=path.lstat()
+        if stat.S_ISLNK(info.st_mode):
+            totals["unsafe_entries"]+=1
+        elif stat.S_ISDIR(info.st_mode):
+            for child in path.iterdir():
+                visit(child,kind)
+        elif stat.S_ISREG(info.st_mode):
+            totals[kind+"_files"]+=1
+            totals[kind+"_bytes"]+=info.st_size
+        else:
+            totals["unsafe_entries"]+=1
+    if sections.is_symlink() or (sections.exists() and not sections.is_dir()):
+        totals["unsafe_entries"]+=1
+    elif sections.is_dir():
+        for sec in sections.iterdir():
+            if sec.is_symlink():
+                totals["unsafe_entries"]+=1
+                continue
+            chunks=sec/"chunks"
+            if chunks.is_symlink():
+                totals["unsafe_entries"]+=1
+                continue
+            if not chunks.is_dir():
+                continue
+            tx=chunks/".render-transactions-v1"
+            if tx.exists() or tx.is_symlink():
+                visit(tx,"transaction")
+            for p in chunks.glob("*.part"):
+                visit(p,"partial")
+    return dict(**totals,automatic_cleanup=False,logical_bytes_only=True)
 RENDERABLE = {None, "pending", "timeout"}
 
 
@@ -108,6 +161,7 @@ def prepare(chunks, row, context_sha256, wav, used_seed, duration_ms):
     final=chunks/(cid+".wav")
     if final.exists() or final.is_symlink():
         raise ValueError("EXISTING_WAV_HOLD")
+    require_disk_headroom(chunks,len(wav))
     if not d.exists():
         d.mkdir(mode=0o700)
         sync_directory(chunks)
@@ -170,6 +224,10 @@ def recover(chunks,row,context_sha256,expected_receipt_sha256):
     tx=directory(chunks)/row["id"]
     final=chunks/(row["id"]+".wav")
     if p["state"]=="READY_STAGED_WAV":
+        receipt,rsha=read_receipt(tx/"receipt.json")
+        if rsha!=expected_receipt_sha256:
+            raise ValueError("RECOVERY_COPY_MISMATCH")
+        require_disk_headroom(chunks,receipt["size"])
         # Separate inode from the retained evidence, not a mutable hard link
         # between the staged and final WAV. Publish exclusive from new temp.
         with tempfile.NamedTemporaryFile(prefix=final.name+".",suffix=".part",
