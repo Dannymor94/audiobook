@@ -1,0 +1,200 @@
+"""Research-only durable per-chunk render transaction.
+
+Receipts are local evidence, not signatures. No automatic adoption of legacy
+WAVs; no model calls. Caller must hold the existing heavy-command lock and
+prove the current manifest and generation context before invoking these APIs.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import tempfile
+
+from audiobook.durability import sync_directory
+from audiobook.production_inventory import sha256_file, wav_valid
+
+POLICY = "render-transaction-v1"
+CID = re.compile(r"[0-9]{4,}")
+HASH = re.compile(r"[0-9a-f]{40}")
+SHA = re.compile(r"[0-9a-f]{64}")
+MAX_BYTES = 128 * 1024**2
+RENDERABLE = {None, "pending", "timeout"}
+
+
+def canonical(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True,
+                      separators=(",", ":"), allow_nan=False).encode("utf-8")
+
+
+def digest(value):
+    return hashlib.sha256(canonical(value)).hexdigest()
+
+
+def identity(row, context_sha256):
+    cid, h = row.get("id"), row.get("hash")
+    if (not isinstance(cid,str) or not CID.fullmatch(cid)
+            or not isinstance(h,str) or not HASH.fullmatch(h)
+            or not isinstance(context_sha256,str) or not SHA.fullmatch(context_sha256)):
+        raise ValueError("INVALID_RENDER_IDENTITY")
+    if row.get("locked") or row.get("status") not in RENDERABLE:
+        raise ValueError("ROW_NOT_RENDERABLE")
+    # Bind exact previous row, not just the input hash: never silently adopt
+    # after a review, another attempt, or any change to the row.
+    return dict(id=cid, chunk_hash=h, previous_row_sha256=digest(row),
+                context_sha256=context_sha256)
+
+
+def directory(chunks):
+    if chunks.is_symlink() or not chunks.is_dir():
+        raise ValueError("INVALID_CHUNKS_DIRECTORY")
+    d=chunks/".render-transactions-v1"
+    if d.is_symlink() or (d.exists() and not d.is_dir()):
+        raise ValueError("INVALID_TRANSACTION_DIRECTORY")
+    return d
+
+
+def publish_exclusive(tmp, dest):
+    # No replacement of any existing name, including a symlink.
+    os.link(tmp,dest)
+    sync_directory(dest.parent)
+
+
+def write_new(path, data):
+    with tempfile.NamedTemporaryFile(prefix=".write-",suffix=".part",
+                                     dir=path.parent,delete=False) as f:
+        tmp=Path(f.name)
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    publish_exclusive(tmp,path)
+    tmp.unlink()
+    sync_directory(path.parent)
+
+
+def read_receipt(path):
+    if path.is_symlink() or not path.is_file() or path.stat().st_size>64*1024:
+        raise ValueError("INVALID_RECEIPT_PATH")
+    raw=path.read_bytes()
+    receipt=json.loads(raw)
+    if not isinstance(receipt,dict) or canonical(receipt)!=raw:
+        raise ValueError("INVALID_RECEIPT")
+    return receipt,hashlib.sha256(raw).hexdigest()
+
+
+def validate_bytes(path, receipt):
+    return (not path.is_symlink() and path.is_file()
+            and path.stat().st_size==receipt["size"]
+            and sha256_file(path)==receipt["wav_sha256"]
+            and wav_valid(path,receipt["duration_ms"]))
+
+
+def prepare(chunks, row, context_sha256, wav, used_seed, duration_ms):
+    """Persist staged WAV and receipt before canonical WAV publication.
+
+    wav is already produced WAV bytes. Receipt records the actual used seed,
+    never guesses from the chunk hash. A crash before receipt is durable
+    leaves only an uncommitted file, which may not be adopted automatically.
+    """
+    ident=identity(row,context_sha256)
+    if (type(used_seed) is not int or used_seed<0 or used_seed>=2**63
+            or type(duration_ms) is not int or duration_ms<=0
+            or not isinstance(wav,bytes) or not 0<len(wav)<=MAX_BYTES):
+        raise ValueError("INVALID_RENDER_RESULT")
+    d=directory(chunks)
+    cid=ident["id"]
+    final=chunks/(cid+".wav")
+    if final.exists() or final.is_symlink():
+        raise ValueError("EXISTING_WAV_HOLD")
+    if not d.exists():
+        d.mkdir(mode=0o700)
+        sync_directory(chunks)
+    tx=d/cid
+    # Never overwrite failed evidence or retry over the same transaction.
+    tx.mkdir(mode=0o700)
+    sync_directory(d)
+    staged=tx/"audio.wav"
+    write_new(staged,wav)
+    receipt=dict(policy=POLICY,**ident,seed=used_seed,duration_ms=duration_ms,
+                 size=len(wav),wav_sha256=hashlib.sha256(wav).hexdigest())
+    if not validate_bytes(staged,receipt):
+        raise ValueError("INVALID_STAGED_WAV")
+    write_new(tx/"receipt.json",canonical(receipt))
+    return receipt
+
+
+def plan(chunks,row,context_sha256):
+    """Return a read-only decision. Never promote an unreceipted WAV."""
+    ident=identity(row,context_sha256)
+    d=directory(chunks)
+    tx=d/ident["id"]
+    final=chunks/(ident["id"]+".wav")
+    existing=final.exists() or final.is_symlink()
+    if not tx.exists() and not tx.is_symlink():
+        return dict(state="HOLD_UNRECEIPTED_WAV" if existing else "MISSING",release_authorized=False)
+    if tx.is_symlink() or not tx.is_dir():
+        return dict(state="HOLD_INVALID_TRANSACTION",release_authorized=False)
+    try:
+        receipt,rsha=read_receipt(tx/"receipt.json")
+        if (receipt.get("policy")!=POLICY or any(receipt.get(k)!=v for k,v in ident.items())
+                or set(receipt)!={"policy",*ident,"seed","duration_ms","size","wav_sha256"}
+                or type(receipt["seed"]) is not int or not 0<=receipt["seed"]<2**63
+                or type(receipt["size"]) is not int or not 0<receipt["size"]<=MAX_BYTES
+                or type(receipt["duration_ms"]) is not int or receipt["duration_ms"]<=0
+                or not isinstance(receipt["wav_sha256"],str) or not SHA.fullmatch(receipt["wav_sha256"])
+                or not validate_bytes(tx/"audio.wav",receipt)):
+            raise ValueError("RECEIPT_OR_STAGED_WAV_MISMATCH")
+        if existing and not validate_bytes(final,receipt):
+            return dict(state="HOLD_FINAL_CONFLICT",release_authorized=False)
+    except (OSError,ValueError,TypeError,KeyError):
+        return dict(state="HOLD_INVALID_TRANSACTION",release_authorized=False)
+    return dict(state="READY_EXISTING_WAV" if existing else "READY_STAGED_WAV",
+                receipt_sha256=rsha,wav_sha256=receipt["wav_sha256"],
+                seed=receipt["seed"],duration_ms=receipt["duration_ms"],
+                release_authorized=False)
+
+
+def recover(chunks,row,context_sha256,expected_receipt_sha256):
+    """Explicit local recovery of exact evidence; return a replacement row.
+
+    The caller must persist the manifest durably after this returns. A crash
+    before that write is safe to retry using the same previous row and receipt.
+    No automatic release or quality verdict is issued.
+    """
+    p=plan(chunks,row,context_sha256)
+    if (p["state"] not in ("READY_EXISTING_WAV","READY_STAGED_WAV")
+            or p["receipt_sha256"]!=expected_receipt_sha256):
+        raise ValueError("RECOVERY_NOT_AUTHORIZED_BY_EVIDENCE")
+    tx=directory(chunks)/row["id"]
+    final=chunks/(row["id"]+".wav")
+    if p["state"]=="READY_STAGED_WAV":
+        # Separate inode from the retained evidence, not a mutable hard link
+        # between the staged and final WAV. Publish exclusive from new temp.
+        with tempfile.NamedTemporaryFile(prefix=final.name+".",suffix=".part",
+                                         dir=chunks,delete=False) as f:
+            tmp=Path(f.name)
+            with (tx/"audio.wav").open("rb") as src:
+                import shutil
+                shutil.copyfileobj(src,f)
+            f.flush()
+            os.fsync(f.fileno())
+        receipt,rsha=read_receipt(tx/"receipt.json")
+        if rsha!=expected_receipt_sha256 or not validate_bytes(tmp,receipt):
+            raise ValueError("RECOVERY_COPY_MISMATCH")
+        publish_exclusive(tmp,final)
+        tmp.unlink()
+        sync_directory(chunks)
+    check=plan(chunks,row,context_sha256)
+    if check["state"]!="READY_EXISTING_WAV" or check["receipt_sha256"]!=expected_receipt_sha256:
+        raise ValueError("RECOVERY_FINAL_MISMATCH")
+    new=dict(row)
+    # A previous failed take's measurements do not belong to new bytes.
+    for field in ("cer","transcript","flag_words","ms_per_char","suspect",
+                  "min_p","mean_p","peak","takes","take_base","reused_from",
+                  "seed_override","seed_provenance","last_reported_seed",
+                  "approved_wav_sha256"):
+        new.pop(field,None)
+    new.update(status="done",seed=p["seed"],duration_ms=p["duration_ms"])
+    return new
