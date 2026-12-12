@@ -25,6 +25,7 @@ import tempfile
 from pathlib import Path
 
 from audiobook import paths
+from audiobook.durability import sync_directory
 from audiobook.production_inventory import wav_valid, sha256_file
 
 # Results that belong to the audio; copied leader → follower.
@@ -105,12 +106,7 @@ def _copy_wav(src: Path, dst: Path, row: dict, *, replace_follower=False) -> boo
         tmp.unlink()
     else:
         tmp.replace(dst)
-    if os.name == "posix":
-        fd = os.open(dst.parent, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+    sync_directory(dst.parent)
     return True
 
 

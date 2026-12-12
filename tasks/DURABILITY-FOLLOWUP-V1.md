@@ -1,0 +1,2 @@
+# Queue/reuse durability follow-up
+CI 48931216207: 1049 passed, 1 failed, 3 deselected. Failure was the existing line-based UTF-8 test flagging os.open directory descriptor (not a text stream). Centralize POSIX directory fsync helper; retain existing test for actual text opens, distinguish os.open only. No actual Windows or power-failure hardware validation. New reuse checks still awaiting full CI.

@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Callable, Iterator
 
 from . import notify, paths
+from audiobook.durability import sync_directory as _sync_directory
 
 GUARDED = ("synth", "chunk")          # never queued for the whole book
 DEFAULT_CONFIG = "config.yaml"
@@ -70,16 +71,6 @@ def _dirs(root: Path) -> tuple[Path, Path, Path]:
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def _sync_directory(path: Path) -> None:
-    """Persist directory entries on POSIX; Windows has no equivalent here."""
-    if os.name == "posix":
-        fd = os.open(path, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
 
 
 def _write_json(path: Path, data: dict) -> None:
