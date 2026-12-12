@@ -19,10 +19,12 @@ def free(monkeypatch,amount):
     monkeypatch.setattr(rt.shutil,"disk_usage",lambda path:usage(amount,0,amount))
 
 def test_low_disk_blocks_before_staging(tmp_path,monkeypatch):
+    chunks=tmp_path/"chunks"
+    chunks.mkdir()
     free(monkeypatch,rt.DISK_FLOOR_BYTES)
     with pytest.raises(ValueError,match="TRANSACTION_DISK_HEADROOM_HOLD"):
-        rt.prepare(tmp_path,ROW,PIN,audio(),123,100)
-    assert not list(tmp_path.iterdir())
+        rt.prepare(chunks,ROW,PIN,audio(),123,100)
+    assert not list(chunks.iterdir())
 
 def test_low_disk_recovery_retains_evidence(tmp_path,monkeypatch):
     free(monkeypatch,10**11)
