@@ -101,7 +101,7 @@ def _local_snapshot(variant: str = voicecfg.DEFAULT_VARIANT) -> Path:
 
 def load_model(device: str | None = None,
                variant: str = voicecfg.DEFAULT_VARIANT,
-               quantize: str = "none"):
+               quantize: str = "none", *, pinned_snapshot: Path | None = None):
     require_gamebox()
     global _model, _model_key
     if quantize not in voicecfg.QUANTIZE_MODES:
@@ -114,11 +114,13 @@ def load_model(device: str | None = None,
     if quantize == "int8" and dev != "cpu":
         raise SystemExit(f"quantize=int8 работает только на cpu (device={dev})")
     key = (dev, variant, quantize)
+    if pinned_snapshot is not None and _model is not None:
+        raise ValueError("PINNED_WORKER_MODEL_CACHE_NOT_EMPTY")
     if _model is not None and (_model_key is None or _model_key == key):
         return _model
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
-    snapshot = _local_snapshot(variant)  # raises with a clear message if weights absent
+    snapshot = pinned_snapshot if pinned_snapshot is not None else _local_snapshot(variant)
     from qwen_tts import Qwen3TTSModel  # heavy + noisy import: keep it lazy
     model = Qwen3TTSModel.from_pretrained(str(snapshot), dtype=torch.float32)
     model.model.to(dev)
@@ -550,6 +552,9 @@ def render_section(engine, sec_dir: Path, config: dict,
 
     persist = _write_manifest
     if transaction_context is not None:
+        from audiobook.worker import TimeoutSynth
+        if isinstance(engine,TimeoutSynth) and engine.context_pin!=transaction_context:
+            raise ValueError("TRANSACTION_WORKER_CONTEXT_REQUIRED")
         _transaction_preflight(rows,chunks_dir,manifest_path,transaction_context,first)
         persist = _write_manifest_durable
     synthesised = skipped = timed_out = 0
@@ -606,6 +611,9 @@ def _render_group_worker(wcfg, timeout_s, sentinel, retries, group,
 
 def _render_group(wcfg, timeout_s, sentinel, retries, group, chunks_dir, out_q,
                   config, table, sf, TimeoutSynth, transaction_context=None) -> None:
+    if transaction_context is not None:
+        from audiobook.generation_context import bind_worker
+        wcfg=bind_worker(config,wcfg,transaction_context)
     with TimeoutSynth(wcfg, timeout_s) as engine:
         for row in group:
             wav, used = _synth_one_chunk(row, config, table, sentinel, engine, retries)

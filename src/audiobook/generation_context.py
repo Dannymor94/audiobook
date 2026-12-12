@@ -144,7 +144,7 @@ def resources(memory_bytes,free_bytes,workers,remaining_audio_bytes=None):
                 benchmark_required=True,render_authorized=False)
 
 
-def capture(config,workers):
+def capture(config,workers, *, actual_worker=None, snapshot=None):
     from audiobook import paths,synth,voicecfg
     from audiobook.device import threads_per_worker
     from audiobook.gamebox import require_gamebox
@@ -152,9 +152,13 @@ def capture(config,workers):
     if voicecfg.variant(config)!="1.7B" or voicecfg.quantize(config)!="none":
         raise ValueError("ONLY_1_7B_FP32_PROFILE")
     worker=synth.worker_config(config,workers)
+    if actual_worker is not None and actual_worker!=worker:
+        raise ValueError("WORKER_CONFIG_MISMATCH")
     if worker["device"]!="cpu":
         raise ValueError("CPU_CONTEXT_REQUIRED")
     snap=synth._local_snapshot(voicecfg.variant(config))
+    if snapshot is not None and snap.resolve(strict=True)!=snapshot.resolve(strict=True):
+        raise ValueError("WORKER_SNAPSHOT_MISMATCH")
     model=snapshot_inventory(snap,voicecfg.hub_dir(voicecfg.variant(config)))
     ref=config["reference"]
     reference={
@@ -185,6 +189,36 @@ def capture(config,workers):
                 model_files=len(model["files"]),source_files=len(source),code_files=len(code),
                 workers=workers,device="cpu",render_authorized=False,
                 context_attestation=False)
+
+
+def bind_worker(config, worker, expected):
+    """Opt-in, private in-process transport; never include this in public logs."""
+    import copy
+    if not isinstance(expected,str) or not re.fullmatch(r"[0-9a-f]{64}",expected):
+        raise ValueError("INVALID_WORKER_CONTEXT_PIN")
+    if "context_pin" in worker or "context_config" in worker:
+        raise ValueError("WORKER_ALREADY_BOUND")
+    return dict(copy.deepcopy(worker),context_pin=expected,context_config=copy.deepcopy(config))
+
+
+def verify_worker(cfg, snapshot):
+    """Re-observe selected bytes and effective settings in the actual child."""
+    from audiobook.device import threads_per_worker
+    import torch
+    pin=cfg["context_pin"]
+    actual={k:v for k,v in cfg.items() if k not in ("context_pin","context_config")}
+    workers=actual["num_workers"]
+    if torch.get_num_threads()!=threads_per_worker(workers,actual["cpu_threads"]):
+        raise ValueError("WORKER_THREADS_MISMATCH")
+    n=str(actual["cpu_threads"] or os.cpu_count() or 4)
+    for var in ("OMP_NUM_THREADS","VECLIB_MAXIMUM_THREADS","MKL_NUM_THREADS",
+                "OPENBLAS_NUM_THREADS","NUMEXPR_NUM_THREADS"):
+        if os.environ.get(var)!=n:
+            raise ValueError("WORKER_BLAS_ENV_MISMATCH")
+    observed=capture(cfg["context_config"],workers,actual_worker=actual,snapshot=snapshot)
+    if observed["context_sha256"]!=pin:
+        raise ValueError("WORKER_CONTEXT_MISMATCH")
+    return pin
 
 
 def main():

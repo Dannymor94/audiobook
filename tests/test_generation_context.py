@@ -50,3 +50,41 @@ def test_resources_no_automatic_authorization():
     assert not a["render_authorized"] and a["benchmark_required"]
     assert resources(15*GIB,None,1)["ram_state"]=="below_estimate"
     assert resources(None,20*GIB,1)["disk_state"]=="unknown"
+
+
+def test_bind_worker_copies_config_and_worker():
+    from audiobook.generation_context import bind_worker
+    c={"model":{"temperature":1}}
+    w={"cap":{"margin":2}}
+    b=bind_worker(c,w,"a"*64)
+    c["model"]["temperature"]=2
+    w["cap"]["margin"]=3
+    assert b["context_config"]["model"]["temperature"]==1
+    assert b["cap"]["margin"]==2
+    with pytest.raises(ValueError,match="INVALID_WORKER_CONTEXT_PIN"):
+        bind_worker(c,w,"bad")
+
+
+def test_verify_worker_uses_actual_settings_and_snapshot(monkeypatch,tmp_path):
+    import os
+    import torch
+    from audiobook import generation_context as gc
+    from audiobook.device import threads_per_worker
+    worker=dict(num_workers=1,cpu_threads=2)
+    cfg=gc.bind_worker({"model":{}},worker,"a"*64)
+    monkeypatch.setattr(torch,"get_num_threads",lambda:threads_per_worker(1,2))
+    for var in ("OMP_NUM_THREADS","VECLIB_MAXIMUM_THREADS","MKL_NUM_THREADS",
+                "OPENBLAS_NUM_THREADS","NUMEXPR_NUM_THREADS"):
+        monkeypatch.setenv(var,"2")
+    def capture(config,workers,**kw):
+        assert config=={"model":{}} and workers==1
+        assert kw==dict(actual_worker=worker,snapshot=tmp_path)
+        return {"context_sha256":"a"*64}
+    monkeypatch.setattr(gc,"capture",capture)
+    assert gc.verify_worker(cfg,tmp_path)=="a"*64
+    monkeypatch.setattr(gc,"capture",lambda *a,**k:{"context_sha256":"b"*64})
+    with pytest.raises(ValueError,match="WORKER_CONTEXT_MISMATCH"):
+        gc.verify_worker(cfg,tmp_path)
+    monkeypatch.setenv("OMP_NUM_THREADS","3")
+    with pytest.raises(ValueError,match="WORKER_BLAS_ENV_MISMATCH"):
+        gc.verify_worker(cfg,tmp_path)

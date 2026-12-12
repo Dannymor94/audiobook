@@ -49,11 +49,28 @@ def _worker_loop(cfg: dict, in_q, out_q) -> None:
     )
 
     configure_cpu_threads(workers=cfg.get("num_workers", 1), override=cfg.get("cpu_threads"))
-    model = load_model(
-        cfg["device"], cfg.get("variant", "0.6B"), cfg.get("quantize", "none"))
-    latents = load_latents(cfg["latents_path"])
+    guarded = "context_pin" in cfg or "context_config" in cfg
+    if guarded:
+        from audiobook.generation_context import verify_worker
+        from audiobook.synth import _local_snapshot
+        try:
+            snapshot = _local_snapshot(cfg["variant"]).resolve(strict=True)
+            pin = verify_worker(cfg,snapshot)
+            model = load_model(cfg["device"],cfg["variant"],cfg["quantize"],
+                               pinned_snapshot=snapshot)
+            latents = load_latents(cfg["latents_path"])
+            verify_worker(cfg,snapshot)
+        except Exception:
+            # Do not transmit private paths/configuration in a startup error.
+            out_q.put({"startup_error":"WORKER_CONTEXT_OR_LOAD_HOLD"})
+            return
+        out_q.put({"ready_context":pin})
+    else:
+        model = load_model(
+            cfg["device"], cfg.get("variant", "0.6B"), cfg.get("quantize", "none"))
+        latents = load_latents(cfg["latents_path"])
+        out_q.put("ready")
     cap = cfg.get("cap")  # {base_ms, ms_per_char, margin} or None to disable
-    out_q.put("ready")
     while True:
         task = in_q.get()
         if task is None:
@@ -95,13 +112,24 @@ class TimeoutSynth:
         target: Callable = _worker_loop,
         start_timeout_s: float = 900,
     ) -> None:
-        self._cfg = cfg
+        import copy
+        self._cfg = copy.deepcopy(cfg) if "context_pin" in cfg or "context_config" in cfg else cfg
+        self._context_pin = self._cfg.get("context_pin")
+        if "context_pin" in cfg or "context_config" in cfg:
+            from re import fullmatch
+            if (not isinstance(self._context_pin,str) or not fullmatch(r"[0-9a-f]{64}",self._context_pin)
+                    or not isinstance(self._cfg.get("context_config"),dict)):
+                raise ValueError("INVALID_WORKER_CONTEXT_BINDING")
         self._timeout_s = timeout_s
         self._target = target
         self._start_timeout_s = start_timeout_s
         self._ctx = mp.get_context("spawn")
         self._p: Any = None
         self._start()
+
+    @property
+    def context_pin(self):
+        return self._context_pin
 
     def _start(self) -> None:
         if self._target is _worker_loop:
@@ -117,8 +145,10 @@ class TimeoutSynth:
         except _queue.Empty:
             self._kill()
             raise RuntimeError("synth worker failed to start (model load timed out)")
-        if msg != "ready":
-            raise RuntimeError(f"unexpected worker startup message: {msg!r}")
+        expected = "ready" if self._context_pin is None else {"ready_context":self._context_pin}
+        if msg != expected:
+            self._kill()
+            raise RuntimeError("WORKER_STARTUP_CONTEXT_HOLD")
 
     def synth(self, text: str, seed: int, leadin: str | None = None) -> np.ndarray | None:
         self._in.put({"text": text, "seed": seed, "leadin": leadin})
