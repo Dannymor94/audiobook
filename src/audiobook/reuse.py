@@ -169,7 +169,7 @@ def after_render(sec_dir: Path, rows: list[dict]) -> int:
     whose leader failed goes back to "pending". Mutates ``rows``. → filled."""
     chunks = sec_dir / "chunks"
     done = {r["hash"]: r for r in rows
-            if _valid_leader(r, chunks)
+            if _valid_leader(r, chunks)}
     filled = 0
     for r in rows:
         if r.get("status") != "dup" or r.get("locked"):
