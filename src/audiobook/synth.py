@@ -459,6 +459,9 @@ def _transaction_preflight(rows, chunks, manifest_path, context, first=None):
                 raise ValueError("TRANSACTION_EXISTING_AUDIO_HOLD")
             if row.get("locked") and sha256_file(wav)!=row.get("approved_wav_sha256"):
                 raise ValueError("TRANSACTION_LOCKED_AUDIO_HOLD")
+            if row.get("seed_provenance")=="unknown":
+                raise ValueError("TRANSACTION_UNKNOWN_SEED_HOLD")
+            rt.verify_completed(chunks,row,context)
             continue
         if st not in rt.RENDERABLE:
             raise ValueError("TRANSACTION_UNSUPPORTED_STATUS")

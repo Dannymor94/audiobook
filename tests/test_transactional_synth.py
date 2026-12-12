@@ -85,3 +85,36 @@ def test_corrupt_done_not_skipped(tmp_path):
     (p/"manifest.jsonl").write_text(json.dumps({**ROW,"status":"done","duration_ms":1000}),encoding="utf-8")
     with pytest.raises(ValueError,match="TRANSACTION_EXISTING_AUDIO_HOLD"):
         synth.render_section(None,p,CFG,transaction_context=CONTEXT)
+
+
+def test_completed_valid_wav_replacement_detected(tmp_path,monkeypatch):
+    import soundfile as sf
+    p=sec(tmp_path)
+    monkeypatch.setattr(synth,"_synth_one_chunk",fake)
+    synth.render_section(None,p,CFG,transaction_context=CONTEXT)
+    wav=p/"chunks/0001.wav"
+    sf.write(wav,samples()*.5,24000,subtype="FLOAT")
+    before=wav.read_bytes()
+    with pytest.raises(ValueError,match="COMPLETED_TRANSACTION_BYTES_HOLD"):
+        synth.render_section(None,p,CFG,transaction_context=CONTEXT)
+    assert wav.read_bytes()==before
+
+
+def test_completed_context_change_holds(tmp_path,monkeypatch):
+    p=sec(tmp_path)
+    monkeypatch.setattr(synth,"_synth_one_chunk",fake)
+    synth.render_section(None,p,CFG,transaction_context=CONTEXT)
+    with pytest.raises(ValueError,match="COMPLETED_TRANSACTION_CONTEXT_HOLD"):
+        synth.render_section(None,p,CFG,transaction_context="c"*64)
+
+
+def test_completed_receipt_metadata_missing_holds(tmp_path,monkeypatch):
+    p=sec(tmp_path)
+    monkeypatch.setattr(synth,"_synth_one_chunk",fake)
+    synth.render_section(None,p,CFG,transaction_context=CONTEXT)
+    m=p/"manifest.jsonl"
+    row=synth._read_manifest(m)[0]
+    row={k:v for k,v in row.items() if not k.startswith("transaction_")}
+    m.write_text(json.dumps(row),encoding="utf-8")
+    with pytest.raises(ValueError,match="COMPLETED_TRANSACTION_EVIDENCE_MISSING"):
+        synth.render_section(None,p,CFG,transaction_context=CONTEXT)

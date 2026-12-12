@@ -380,8 +380,18 @@ def subprocess_runner(job: dict, log_path: Path,
         if on_start is not None:
             try:
                 on_start(proc.pid)
-            except Exception:  # noqa: BLE001  (bookkeeping must not orphan the child)
-                pass
+            except Exception as exc:
+                # A child without durable PID evidence must not be left running.
+                # This handles ordinary write errors; SIGKILL between spawn and
+                # callback remains a separate process-supervision problem.
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=10)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                raise RuntimeError("QUEUE_PID_PERSIST_FAILED") from exc
         return proc.wait()
 
 
@@ -519,7 +529,9 @@ def _scan(root: Path, alive: Callable[[int | None], bool]) -> tuple[bool, list[d
             work = True  # enter locked integrity check, never report idle
             continue
         st = job.get("status")
-        if st == "running" and alive(job.get("pid")):
+        pid = job.get("pid")
+        if (st == "running" and type(pid) is int and pid > 0
+                and job.get("id") == p.stem and alive(pid)):
             live.append(job)
         elif st in ("pending", "running"):
             work = True

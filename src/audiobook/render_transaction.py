@@ -196,7 +196,10 @@ def recover(chunks,row,context_sha256,expected_receipt_sha256):
                   "seed_override","seed_provenance","last_reported_seed",
                   "approved_wav_sha256"):
         new.pop(field,None)
-    new.update(status="done",seed=p["seed"],duration_ms=p["duration_ms"])
+    new.update(status="done",seed=p["seed"],duration_ms=p["duration_ms"],
+               transaction_receipt_sha256=p["receipt_sha256"],
+               transaction_context_sha256=context_sha256,
+               transaction_wav_sha256=p["wav_sha256"])
     return new
 
 
@@ -207,3 +210,29 @@ def init_directory(chunks):
         d.mkdir(mode=0o700)
         sync_directory(chunks)
     return d
+
+
+def verify_completed(chunks,row,context_sha256):
+    """Technical consistency of a completed transaction, not voice approval.
+    Later QC edits are held rather than silently accepting a stale receipt.
+    """
+    fields=("transaction_receipt_sha256","transaction_context_sha256","transaction_wav_sha256")
+    tx=directory(chunks)/row["id"]
+    if not any(k in row for k in fields):
+        if tx.exists() or tx.is_symlink():
+            raise ValueError("COMPLETED_TRANSACTION_EVIDENCE_MISSING")
+        return False  # legacy WAV, no claim of transaction provenance
+    if (row.get("status")!="done" or any(not isinstance(row.get(k),str) or not SHA.fullmatch(row[k]) for k in fields)
+            or row["transaction_context_sha256"]!=context_sha256
+            or tx.is_symlink() or not tx.is_dir()):
+        raise ValueError("COMPLETED_TRANSACTION_CONTEXT_HOLD")
+    receipt,rsha=read_receipt(tx/"receipt.json")
+    if (rsha!=row["transaction_receipt_sha256"] or receipt.get("policy")!=POLICY
+            or receipt.get("id")!=row["id"] or receipt.get("chunk_hash")!=row["hash"]
+            or receipt.get("context_sha256")!=context_sha256
+            or receipt.get("wav_sha256")!=row["transaction_wav_sha256"]
+            or receipt.get("seed")!=row.get("seed") or receipt.get("duration_ms")!=row.get("duration_ms")
+            or not validate_bytes(chunks/(row["id"]+".wav"),receipt)
+            or not validate_bytes(tx/"audio.wav",receipt)):
+        raise ValueError("COMPLETED_TRANSACTION_BYTES_HOLD")
+    return True

@@ -509,3 +509,38 @@ def test_queue_flush_before_rename(tmp_path, monkeypatch):
     assert order[:2] == ["sync", "rename"]
     if jq.os.name == "posix":
         assert order[2:] == ["sync"]
+
+
+def test_pid_persist_failure_stops_child(tmp_path, monkeypatch):
+    from audiobook import paths
+    monkeypatch.setattr(paths, "ROOT", ROOT)
+    children = []
+    real_popen = jq.subprocess.Popen
+    def popen(*args, **kwargs):
+        proc = real_popen([sys.executable, "-c", "import time; time.sleep(60)"], **kwargs)
+        children.append(proc)
+        return proc
+    monkeypatch.setattr(jq.subprocess, "Popen", popen)
+    def fail(pid):
+        raise OSError("fixture disk error")
+    try:
+        with pytest.raises(RuntimeError, match="QUEUE_PID_PERSIST_FAILED"):
+            jq.subprocess_runner({"args": ["--help"]}, tmp_path/"job.log", on_start=fail)
+        assert len(children)==1 and children[0].poll() is not None
+    finally:
+        for proc in children:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+
+
+def test_watch_invalid_pid_fails_closed(tmp_path):
+    q = tmp_path/"q"
+    j = jq.add_job(["probe","--max","1"],q)
+    p = q/"pending"/(j["id"]+".json")
+    p.write_text(json.dumps({**j,"status":"running","pid":"invalid"}),encoding="utf-8")
+    before=p.read_bytes()
+    ran=[]
+    assert jq.run_worker(q,lambda job,lp:ran.append(job) or 0,
+                         watch=1,max_cycles=1,say=lambda msg:None)==1
+    assert not ran and p.read_bytes()==before
