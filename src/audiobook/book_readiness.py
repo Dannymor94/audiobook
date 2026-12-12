@@ -6,6 +6,7 @@ Source/manifest/audio checks are technical diagnostics, not release gates.
 from __future__ import annotations
 
 import argparse
+import hashlib
 from collections import Counter
 import json
 from pathlib import Path
@@ -28,6 +29,32 @@ SOURCE_BLOCKING = {"missing_layer", "invalid_source_path", "block_line_mismatch"
                    "source_changed"}
 
 
+def validate_expected_sections(names):
+    """Independently supplied local inventory; never infer it from observed files."""
+    if (not isinstance(names, list) or not names
+            or any(not isinstance(n, str) or not NAME.fullmatch(n) for n in names)
+            or len(set(names)) != len(names)
+            or len({n[:2] for n in names}) != len(names)):
+        raise ValueError("INVALID_EXPECTED_SECTIONS")
+    return set(names)
+
+
+def read_expected_sections(path, expected_sha256):
+    if not isinstance(expected_sha256, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha256):
+        raise ValueError("INVALID_EXPECTED_SECTIONS_PIN")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("INVALID_EXPECTED_SECTIONS_FILE")
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != expected_sha256:
+        raise ValueError("EXPECTED_SECTIONS_PIN_MISMATCH")
+    try:
+        names = json.loads(raw)
+    except (ValueError, UnicodeError):
+        raise ValueError("INVALID_EXPECTED_SECTIONS") from None
+    validate_expected_sections(names)
+    return names
+
+
 def classify(source, inv, recovery, *, excluded=False):
     if excluded:
         return "excluded_review"
@@ -41,12 +68,13 @@ def classify(source, inv, recovery, *, excluded=False):
         return "manifest_hold"
     counts=inv["counts"]
     rc=recovery.get("counts",{})
+    if (sum(counts.values())!=inv["total"]
+            or (recovery.get("state")=="inventoried" and recovery.get("total")!=inv["total"])):
+        return "inventory_mismatch"
     if (recovery.get("state")!="inventoried" or any(rc.get(k,0) for k in
             ("partial_wav_files","orphan_wav_files","done_invalid_wav",
              "locked_audio_blocked","locked_digest_mismatch","existing_uncommitted_or_review"))):
         return "recovery_hold"
-    if sum(counts.values())!=inv["total"] or recovery.get("total")!=inv["total"]:
-        return "inventory_mismatch"
     if any(counts.get(k,0) for k in BLOCKING):
         return "audio_review_required"
     if counts.get("duplicate_pending",0):
@@ -58,7 +86,8 @@ def classify(source, inv, recovery, *, excluded=False):
     return "unverified"
 
 
-def summarize(source, names, inventories, recoveries, queue, skip, *, orphan_dirs=0):
+def summarize(source, names, inventories, recoveries, queue, skip, *, orphan_dirs=0,
+              expected_sections=None):
     """Match by explicit source identity, never by ordinal position of a list."""
     if len(set(names))!=len(names) or len({n[:2] for n in names})!=len(names):
         raise ValueError("DUPLICATE_SECTION_ID")
@@ -69,6 +98,12 @@ def summarize(source, names, inventories, recoveries, queue, skip, *, orphan_dir
         raise ValueError("SOURCE_INVENTORY_MISMATCH")
     if not set(inventories)<=set(names) or not set(recoveries)<=set(names):
         raise ValueError("UNKNOWN_SECTION_EVIDENCE")
+    expected = None if expected_sections is None else validate_expected_sections(expected_sections)
+    observed = set(names)
+    missing = 0 if expected is None else len(expected - observed)
+    unexpected = 0 if expected is None else len(observed - expected)
+    inventory_state = ("not_pinned" if expected is None else
+                       "mismatch" if missing or unexpected else "matched")
     rows=[]
     for name in sorted(names):
         src=by_index[name[:2]]
@@ -86,11 +121,14 @@ def summarize(source, names, inventories, recoveries, queue, skip, *, orphan_dir
                          missing_render_candidates=counts.get("missing_render_candidate",0),
                          inventory_counts=counts,
                          recovery_counts=rec.get("counts",{}),
+                         recovery_inventory_verified=(rec.get("state")=="inventoried"
+                             and inv is not None and rec.get("total")==inv["total"]),
                          quality="not_evaluated",assembly_provenance="not_evaluated"))
     active=[r for r in rows if r["state"]!="excluded_review"]
     known=[r for r in active if r["state"] in ("technical_audio_complete","render_candidate",
            "audio_review_required","duplicate_review","recovery_hold")
-           and r["chunks"] is not None]
+           and r["chunks"] is not None and r["recovery_inventory_verified"]
+           and sum(r["inventory_counts"].values()) == r["chunks"]]
     totals=Counter(r["state"] for r in rows)
     return dict(policy=POLICY,sections=len(rows),section_states=dict(totals),
                 source_layers=source["layers"],source_issue_counts=source["issue_counts"],
@@ -98,7 +136,12 @@ def summarize(source, names, inventories, recoveries, queue, skip, *, orphan_dir
                 known_chunks=sum(r["chunks"] for r in known),
                 known_technical_candidates=sum(r["technical_candidates"] for r in known),
                 known_missing_render_candidates=sum(r["missing_render_candidates"] for r in known),
-                chunk_denominator_complete=len(known)==len(active) and bool(active),
+                expected_section_inventory_state=inventory_state,
+                expected_missing_sections=missing if expected is not None else None,
+                unexpected_sections=unexpected if expected is not None else None,
+                observed_chunk_denominator_complete=len(known)==len(active) and bool(active),
+                chunk_denominator_complete=(inventory_state=="matched"
+                    and len(known)==len(active) and bool(active)),
                 orphan_output_directories=orphan_dirs,
                 unknown_skip_entries=len(set(skip)-set(names)),
                 queue=queue,queue_hold=any(queue.get(k,0) for k in QUEUE_BLOCKING),
@@ -106,7 +149,7 @@ def summarize(source, names, inventories, recoveries, queue, skip, *, orphan_dir
                 quality_evaluated=False,assembly_provenance_evaluated=False)
 
 
-def run(config):
+def run(config, *, expected_sections=None):
     from audiobook.chunker import build_manifest,load_units,section_config
     from audiobook.voicecfg import latents_path
     source=source_audit(paths.TEXT)
@@ -148,7 +191,8 @@ def run(config):
             inventories[name]=dict(state="SOURCE_OR_CONFIG_ERROR",total=None,counts={})
     orphans=sum(p.name not in names or p.is_symlink()
                 for p in (paths.OUT/"sections").glob("*"))
-    result=summarize(source,sorted(names),inventories,recoveries,q,skip,orphan_dirs=orphans)
+    result=summarize(source,sorted(names),inventories,recoveries,q,skip,orphan_dirs=orphans,
+                     expected_sections=expected_sections)
     result["audio_scan_skipped_live_queue"]=live
     return result
 
@@ -179,6 +223,7 @@ def format_report(report):
     lines.append("Очередь: "+json.dumps(report["queue"],ensure_ascii=False))
     if report["queue_hold"]:
         lines.append("Очередь требует проверки; автоматический запуск запрещён.")
+    lines.append("Независимый список разделов: "+report["expected_section_inventory_state"])
     lines.append("Полнота знаменателя: "+("да" if report["chunk_denominator_complete"] else "нет"))
     lines.append("Качество речи и происхождение сборки не оценены; разрешение на рендер/выпуск не выдано.")
     return "\n".join(lines)
@@ -187,9 +232,20 @@ def format_report(report):
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json",action="store_true")
+    parser.add_argument("--expected-sections-file",type=Path)
+    parser.add_argument("--expected-sections-sha256")
     args=parser.parse_args()
+    if (args.expected_sections_file is None) != (args.expected_sections_sha256 is None):
+        parser.error("EXPECTED_SECTIONS_FILE_AND_PIN_REQUIRED")
+    try:
+        expected = (None if args.expected_sections_file is None else
+                    read_expected_sections(args.expected_sections_file,args.expected_sections_sha256))
+    except OSError:
+        parser.error("EXPECTED_SECTIONS_READ_ERROR")
+    except ValueError as exc:
+        parser.error(str(exc))
     from audiobook.__main__ import load_config
-    report=run(load_config())
+    report=run(load_config(),expected_sections=expected)
     print(json.dumps(report,ensure_ascii=False,indent=2) if args.json else format_report(report))
     return 0
 

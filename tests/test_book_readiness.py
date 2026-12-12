@@ -1,5 +1,7 @@
 from collections import Counter
-from audiobook.book_readiness import summarize, format_report
+from audiobook.book_readiness import summarize, format_report, read_expected_sections
+import hashlib
+import json
 import pytest
 
 
@@ -43,7 +45,8 @@ def test_technical_complete_never_quality_accepted():
                 {"01_a":inv({"locked_verified_bytes":1,"existing_candidate":2})},
                 {"01_a":rec(3)},{"invalid_job":1},set())
     assert r["rows"][0]["state"]=="technical_audio_complete"
-    assert r["queue_hold"] and r["chunk_denominator_complete"]
+    assert r["queue_hold"] and r["observed_chunk_denominator_complete"]
+    assert not r["chunk_denominator_complete"]
     assert not r["quality_evaluated"] and not r["release_authorized"]
     assert "01_a" not in format_report(r)
 
@@ -78,3 +81,52 @@ def test_manual_and_duplicate_not_render_candidates():
                 {"01_a":inv({"missing_manual":1}),"02_b":inv({"duplicate_pending":1})},
                 {n:rec(1) for n in names},{},set())
     assert [x["state"] for x in r["rows"]]==["audio_review_required","duplicate_review"]
+
+
+def test_expected_inventory_detects_entirely_missing_section():
+    args=(source(row("01")),["01_a"],{"01_a":inv({"existing_candidate":2})},
+          {"01_a":rec(2)},{},set())
+    missing=summarize(*args,expected_sections=["01_a","02_b"])
+    assert missing["observed_chunk_denominator_complete"]
+    assert not missing["chunk_denominator_complete"]
+    assert missing["expected_section_inventory_state"]=="mismatch"
+    assert missing["expected_missing_sections"]==1
+    assert missing["unexpected_sections"]==0
+    exact=summarize(*args,expected_sections=["01_a"])
+    assert exact["chunk_denominator_complete"]
+    assert not exact["resume_authorized"]
+
+
+def test_recovery_hold_does_not_hide_inventory_mismatch():
+    r=summarize(source(row("01")),["01_a"],
+                {"01_a":inv({"existing_candidate":2})},
+                {"01_a":rec(1,partial_wav_files=1)},{},set(),
+                expected_sections=["01_a"])
+    assert r["rows"][0]["state"]=="inventory_mismatch"
+    assert not r["chunk_denominator_complete"]
+
+
+def test_missing_recovery_cannot_prove_denominator():
+    r=summarize(source(row("01")),["01_a"],
+                {"01_a":inv({"existing_candidate":2})},{},{},set(),
+                expected_sections=["01_a"])
+    assert r["rows"][0]["state"]=="recovery_hold"
+    assert not r["chunk_denominator_complete"]
+
+
+def test_expected_inventory_pin_exact_bytes(tmp_path):
+    p=tmp_path/"expected.json"
+    p.write_text(json.dumps(["01_a","02_b"]),encoding="utf-8")
+    sha=hashlib.sha256(p.read_bytes()).hexdigest()
+    assert read_expected_sections(p,sha)==["01_a","02_b"]
+    p.write_bytes(p.read_bytes()+b"\n")
+    with pytest.raises(ValueError,match="EXPECTED_SECTIONS_PIN_MISMATCH"):
+        read_expected_sections(p,sha)
+
+
+@pytest.mark.parametrize("names",[[],["01_a","01_b"],["01_a","01_a"],["../01_a"],[1],{}])
+def test_bad_expected_inventory_rejected(tmp_path,names):
+    p=tmp_path/"expected.json"
+    p.write_text(json.dumps(names),encoding="utf-8")
+    with pytest.raises(ValueError,match="INVALID_EXPECTED_SECTIONS"):
+        read_expected_sections(p,hashlib.sha256(p.read_bytes()).hexdigest())
