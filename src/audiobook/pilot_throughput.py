@@ -79,7 +79,8 @@ def summarize(ready,review):
 def thread_options(logical,affinity,available_ram,*,reserve_gib=4):
     """Advisory trial grid; do not mutate BLAS or Torch settings."""
     if (not positive_int(logical) or not positive_int(affinity) or affinity>logical
-            or type(available_ram) is not int or available_ram<0):
+            or type(available_ram) is not int or available_ram<0
+            or type(reserve_gib) is not int or reserve_gib<4):
         raise ValueError("THROUGHPUT_HOST_INPUT")
     options=[]
     for workers in (1,2):
@@ -121,6 +122,8 @@ def main():
                 raise ValueError("THROUGHPUT_PATH")
             folder=root/(args.tag+".takes")
             plan=root/(args.tag+".json")
+            if folder.is_symlink() or not folder.is_dir():
+                raise ValueError("THROUGHPUT_PATH")
             raw=cs.read_pin(folder/"READY.json",args.ready_sha256,1024**2)
             result=pr.attempt_inventory(folder,plan,verify_audio=True)
             if result["complete_attempts"]!=1:

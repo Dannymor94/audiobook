@@ -119,7 +119,8 @@ def main():
                 rows=chunker.build_manifest(chunker.load_units(nn,slug),cfg,pronounce_table=table)
                 total.update(audit_rows(rows,cfg,table,watch)["counts"])
             verify()
-            if (pins!=[sha256_file(x) for x in inputs] or pronounce.load_table()!=table
+            if (br.read_expected_sections(a.expected_sections_file,a.expected_sections_sha256)!=expected
+                    or pins!=[sha256_file(x) for x in inputs] or pronounce.load_table()!=table
                     or load_watch()!=watch or queue_audit(paths.OUT/"queue")!=queue
                     or gd.queue_snapshot(paths.OUT/"queue")!=qpin
                     or gr.service_observation()!=service):

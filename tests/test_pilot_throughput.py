@@ -57,3 +57,53 @@ def test_thread_grid_ram_affinity():
     two=pt.thread_options(16,8,28*gib)
     assert len(two)==2 and two[1]["blas_threads_per_worker"]==4
     assert two[1]["benchmark_required"]
+
+
+def test_invalid_reserve_cannot_lower_memory_gate():
+    with pytest.raises(ValueError,match="THROUGHPUT_HOST_INPUT"):
+        pt.thread_options(16,8,16*1024**3,reserve_gib=-4)
+
+
+def test_actual_pilot_receipt_to_human_review(tmp_path,monkeypatch):
+    """Use actual pilot writer and recovery reader, not hand-made take receipts."""
+    import hashlib
+    import numpy as np
+    from audiobook import pilot_execute as pe, render_transaction as rt
+    root=tmp_path/"control_pilot"
+    dest=root/"trial.takes"
+    dest.mkdir(parents=True)
+    items=[dict(id=f"{i:04d}",chunk_hash="a"*40,input_identity="b"*64,seed=i)
+           for i in (1,2)]
+    plan=dict(policy="author-voice-pilot-plan-v1",context_sha256="c"*64,selected=items)
+    raw=rt.canonical(plan)
+    pin=hashlib.sha256(raw).hexdigest()
+    rt.write_new(root/"trial.json",raw)
+    rt.write_new(dest/"STARTED.json",rt.canonical(dict(policy=pe.POLICY,plan_sha256=pin,
+        context_sha256=plan["context_sha256"],quality_approved=False)))
+    # Deterministic simulated timing, not benchmark evidence.
+    class Engine:
+        def synth(self,text,seed,leadin=None):
+            return np.full(2400,.1,dtype=np.float32)
+    times=iter([10.,11.,12.,13.])
+    class Clock:
+        @staticmethod
+        def monotonic():
+            return next(times)
+    monkeypatch.setattr(pe,"time",Clock)
+    records=pe.render_items(dest,plan,[(i,"Synthetic.",None) for i in items],Engine(),lambda:None)
+    ready=dict(policy=pe.POLICY,plan_sha256=pin,records=records,quality_approved=False,
+               production_authorized=False,release_authorized=False)
+    rt.write_new(dest/"READY.json",rt.canonical(ready))
+    assert pr.attempt_inventory(dest,root/"trial.json",verify_audio=True)["complete_attempts"]==1
+    review=dict(policy=pt.REVIEW_POLICY,observed_elapsed_ms=3000,
+                ratings=[dict(id=r["id"],wav_sha256=r["wav_sha256"],
+                              decision="accepted" if i==0 else "uncertain")
+                         for i,r in enumerate(records)])
+    report=pt.summarize(ready,review)
+    assert report["listener_accepted_audio_ms"]==100
+    assert report["generated_take_rtf"]==10
+    assert report["end_to_end_accepted_rtf"]==30
+    assert report["accepted_audio_seconds_per_hour"]==120
+    assert not report["production_authorized"]
+    (dest/"0001.wav").write_bytes(b"corrupted")
+    assert pr.attempt_inventory(dest,root/"trial.json",verify_audio=True)["invalid_attempts"]==1
