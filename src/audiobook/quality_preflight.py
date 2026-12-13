@@ -26,7 +26,11 @@ def audit_rows(rows,config,table,watch):
     for key in table:
         if WORD.fullmatch(key):
             folded.setdefault(key.lower(),set()).add(key)
-    counts=Counter()
+    counts=Counter({key:0 for key in (
+        "chunks","carrier_chunks","model_input_changed","body_matches_without_carrier",
+        "carrier_only_matches","cross_boundary_matches","actual_body_matches",
+        "input_changed_without_body_change","compound_components","watch_occurrences",
+        "watch_with_rule","watch_without_rule","case_variant_without_rule")})
     for row in rows:
         counts["chunks"]+=1
         body=voicecfg.prepare_text(row["text"],config,row["open_end"])

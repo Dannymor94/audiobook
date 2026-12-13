@@ -1,0 +1,111 @@
+{
+  "policy": "naturalness-public-fixture-v1",
+  "scope": "synthetic_public_text_only",
+  "render_authorized": false,
+  "quality_approved": false,
+  "notes": "Design only. Explicit fixed seeds per pair; candidate temperature is a hypothesis, not a recommendation. No private references or text in this file.",
+  "budget": {
+    "temperature_pairs": 4,
+    "temperature_takes": 8,
+    "conditional_carrier_pairs": 2,
+    "conditional_carrier_takes": 4,
+    "max_accepted_audio_seconds_per_round": 180
+  },
+  "baseline": {
+    "variant": "1.7B",
+    "quantize": "none",
+    "device": "cpu",
+    "workers": 1,
+    "temperature": 1,
+    "language": "ru",
+    "reference": "same_locally_approved_reference",
+    "latents": "same_pinned_local_latents",
+    "cpu_threads": "same_explicit_local_value",
+    "dictionary": "same_pinned_local_dictionary",
+    "retry_count": 0
+  },
+  "candidate": {
+    "factor": "temperature",
+    "temperature": 0.8
+  },
+  "contexts": [
+    {
+      "id": "B01",
+      "role": "short_heading",
+      "text": "Время перемен.",
+      "seed": 42101,
+      "open_end": false,
+      "carrier": "resolve_once_with_baseline_policy"
+    },
+    {
+      "id": "B02",
+      "role": "complete_paragraph",
+      "text": "Утром мы вышли на тихую улицу. Воздух был прохладным, и первые лучи солнца осветили верхушки деревьев.",
+      "seed": 42102,
+      "open_end": false,
+      "carrier": "resolve_once_with_baseline_policy"
+    },
+    {
+      "id": "B03",
+      "role": "continuation",
+      "text": "когда за окном становилось всё светлее,",
+      "seed": 42103,
+      "open_end": true,
+      "carrier": "resolve_once_with_baseline_policy"
+    },
+    {
+      "id": "B04",
+      "role": "question",
+      "text": "Почему иногда привычные вещи вдруг кажутся совершенно новыми?",
+      "seed": 42104,
+      "open_end": false,
+      "carrier": "resolve_once_with_baseline_policy"
+    }
+  ],
+  "conditional_carrier": {
+    "factor": "carrier",
+    "contexts": [
+      "B01",
+      "B03"
+    ],
+    "control": "actual_baseline_carrier_if_present",
+    "candidate": "none",
+    "requires_existing_carrier": true,
+    "temperature": "selected_or_baseline_fixed",
+    "same_seed": true,
+    "other_settings_fixed": true
+  },
+  "review": {
+    "blind_labels": true,
+    "exact_audio_sha256_required": true,
+    "lexical": [
+      "correct",
+      "wrong",
+      "uncertain"
+    ],
+    "stress": [
+      "correct",
+      "wrong",
+      "uncertain"
+    ],
+    "voice": [
+      "matches",
+      "does_not_match",
+      "uncertain"
+    ],
+    "naturalness_scale": [
+      1,
+      2,
+      3,
+      4,
+      5
+    ],
+    "preference": [
+      "A",
+      "B",
+      "tie",
+      "uncertain"
+    ],
+    "automatic_acceptance": false
+  }
+}
