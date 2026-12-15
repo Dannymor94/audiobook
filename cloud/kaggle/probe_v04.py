@@ -46,4 +46,69 @@ def main():
     result["admission_ready"]=False
     result["classified_errors"]=ERRORS
     print("READ_ONLY_EVIDENCE",json.dumps(result,sort_keys=True),flush=True)
-if __name__=="__main__":main()
+
+def raw_status_probe():
+    """Exact read-only RPC, no retries, no response bodies or tokens in logs."""
+    import urllib.request, urllib.error
+    from kagglesdk.kernels.types.kernels_api_service import (
+        ApiGetKernelSessionStatusRequest, ApiGetKernelRequest,
+        ApiCancelKernelSessionRequest, ApiSaveKernelRequest)
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            raise RuntimeError("REDIRECT_REFUSED")
+    opener=urllib.request.build_opener(NoRedirect())
+    def observe(method, request):
+        body=json.dumps(request.to_dict()).encode()
+        req=urllib.request.Request(
+            "https://api.kaggle.com/v1/kernels.KernelsApiService/"+method,
+            data=body,headers={"Authorization":"Bearer "+os.environ["KAGGLE_API_TOKEN"],
+            "Content-Type":"application/json","Accept":"application/json"},method="POST")
+        try:
+            with opener.open(req,timeout=12) as res:
+                code=res.status
+                data=res.read(2*1024*1024+1)
+            if len(data)>2*1024*1024:
+                return {"http":code,"error":"RESPONSE_SIZE"}
+            obj=json.loads(data)
+            if not isinstance(obj,dict):
+                return {"http":code,"error":"INVALID_SHAPE"}
+            status=obj.get("status")
+            known={"complete","error","cancelacknowledged","cancelrequested","queued","running"}
+            normalized=status.lower().replace("_","") if isinstance(status,str) else None
+            sid=obj.get("kernelSessionId",obj.get("kernel_session_id"))
+            return {"http":code,"status_present":"status" in obj,
+                    "status":normalized if normalized in known else "UNKNOWN",
+                    "session_id_present":type(sid) is int and sid>1,
+                    "logical_error":bool(obj.get("error") or obj.get("errorMessage") or obj.get("error_message"))}
+        except urllib.error.HTTPError as e:
+            return {"http":e.code}
+        except Exception as e:
+            return {"error":type(e).__name__}
+    from kaggle.api.kaggle_api_extended import KaggleApi
+    api=KaggleApi()
+    out={}
+    for key,ref in REFS.items():
+        owner,slug,version=ref.split("/")
+        row={}
+        for method,cls in (("GetKernelSessionStatus",ApiGetKernelSessionStatusRequest),
+                           ("GetKernel",ApiGetKernelRequest)):
+            req=cls()
+            req.user_name=owner
+            req.kernel_slug=slug
+            req.version_label=api._kernel_version_label(version)
+            row[method]=observe(method,req)
+        out[key]=row
+    stop=ApiCancelKernelSessionRequest()
+    stop.kernel_session_id=123456
+    save=ApiSaveKernelRequest()
+    save.session_timeout_seconds=120
+    print("RAW_STATUS_EVIDENCE",json.dumps({"versions":out,
+        "cancel_wire_fields":sorted(stop.to_dict()),
+        "timeout_wire_fields":[k for k in save.to_dict() if "timeout" in k.lower()],
+        "read_only":True,"admission_ready":False},sort_keys=True),flush=True)
+
+if __name__=="__main__":
+    main()
+    if os.environ.get("KAGGLE_API_TOKEN"):
+        raw_status_probe()
+
