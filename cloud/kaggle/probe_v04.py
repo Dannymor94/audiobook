@@ -3,6 +3,7 @@ import json,re,subprocess,os
 from datetime import datetime,timezone
 
 REFS={"legacy":"dannymorozov/audiobook-public-smoke-46019695614/1",
+      "second_gpu_test":"dannymorozov/audiobook-gpu-stop-48532221601/1",
       "cpu_saved":"dannymorozov/notebook8d772c45a8/1"}
 ERRORS={}
 def call(*args):
@@ -41,6 +42,7 @@ def main():
         except csv.Error:pass
     result["legacy_terminal_proven"]=result["status"]["legacy"].split(".")[-1].lower() in ("complete","error","cancelacknowledged")
     # Provider status alone does not release the accounting reservation.
+    result["second_terminal_observed"]=result["status"]["second_gpu_test"].split(".")[-1].lower() in ("complete","error","cancelacknowledged")
     result["admission_ready"]=False
     result["classified_errors"]=ERRORS
     print("READ_ONLY_EVIDENCE",json.dumps(result,sort_keys=True),flush=True)
