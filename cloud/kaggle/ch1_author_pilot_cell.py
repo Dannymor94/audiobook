@@ -22,8 +22,8 @@ revision=HfApi().model_info(model_id, token=False).sha
 assert revision and len(revision)==40
 print('MODEL_REVISION',revision,flush=True)
 root=Path('/kaggle/input')
-wav_name='reference_ch1_ORIGINAL_COPY.wav'
-txt_name='ref_ch1_recovered_draft.txt'
+wav_name='ref_ch1.wav'
+txt_name='ref_ch1.txt'
 archives=list(root.rglob('Audiobook-CH1-private-reference.zip'))
 wavs_in=list(root.rglob(wav_name))
 txts_in=list(root.rglob(txt_name))
@@ -40,6 +40,8 @@ elif len(wavs_in)==len(txts_in)==1 and not archives:
     wav_bytes=wavs_in[0].read_bytes()
     txt_bytes=txts_in[0].read_bytes()
 else: raise RuntimeError('REFERENCE_INPUT_AMBIGUOUS')
+assert hashlib.sha256(wav_bytes).hexdigest()=='42e4a5433fec5d1361f001c8aaf66756c76c18e3347dbdf49c034f6270beb9e3', 'REFERENCE_SHA_MISMATCH'
+assert hashlib.sha256(txt_bytes).hexdigest()=='16e7a8102e2daf45c5ce44dfe259ba8d773806c72c77854d63146140dcb66977', 'TRANSCRIPT_SHA_MISMATCH'
 audio,ref_sr=sf.read(io.BytesIO(wav_bytes),dtype='float32')
 assert audio.ndim==1 and ref_sr==24000 and 23.0<len(audio)/ref_sr<23.3 and np.isfinite(audio).all()
 ref_text=txt_bytes.decode('utf-8-sig').strip()

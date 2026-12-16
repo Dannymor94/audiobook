@@ -46,9 +46,12 @@ def main():
     if fl.error_message or fl.next_page_token or not fl.files:
         raise RuntimeError("DATASET_FILES_UNVERIFIED")
     names=sorted(f.name for f in fl.files)
-    allowed={"Audiobook-CH1-private-reference.zip","reference_ch1_ORIGINAL_COPY.wav","ref_ch1_recovered_draft.txt","SHA256SUMS.txt","manifest.json","sha256.json","SHA256SUMS","checksums.json"}
-    if any(n not in allowed for n in names) or not ("Audiobook-CH1-private-reference.zip" in names or {"reference_ch1_ORIGINAL_COPY.wav","ref_ch1_recovered_draft.txt"}.issubset(names)):
+    # Exact expected archive layout, or Kaggle-extracted layout; no arbitrary dataset files.
+    allowed={"Audiobook-CH1-private-reference.zip","ref_ch1.wav","ref_ch1.txt","reference-receipt.json"}
+    if any(n not in allowed for n in names) or len(names)!=len(set(names)):
         raise RuntimeError("DATASET_CONTENTS_UNVERIFIED")
+    if set(names) not in ({"Audiobook-CH1-private-reference.zip"},{"ref_ch1.wav","ref_ch1.txt","reference-receipt.json"}):
+        raise RuntimeError("DATASET_LAYOUT_UNVERIFIED")
     print("PRIVATE_REFERENCE_DATASET_PASS",dataset,1,len(names),flush=True)
     source=Path(__file__).with_name("ch1_author_pilot_cell.py").read_text()
     parsed=ast.parse(source)
