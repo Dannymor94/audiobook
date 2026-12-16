@@ -1,4 +1,4 @@
-# CH1 author pilot R4 candidate — run this single cell once, with T4 x2 + Internet.
+# CH1 author pilot R4 — run this single cell once, with T4 x2 + Internet.
 import os, sys, time, subprocess, tempfile, shutil, signal, hashlib, zipfile, io, wave, json, re
 import importlib.metadata as md
 from pathlib import Path
@@ -8,7 +8,7 @@ MODEL='Qwen/Qwen3-TTS-12Hz-1.7B-Base'
 REVISION='fd4b254389122332181a7c3db7f27e918eec64e3'
 WAV_SHA='42e4a5433fec5d1361f001c8aaf66756c76c18e3347dbdf49c034f6270beb9e3'
 TXT_SHA='16e7a8102e2daf45c5ce44dfe259ba8d773806c72c77854d63146140dcb66977'
-MODEL_MANIFEST_SHA='UNVERIFIED_DATASET_MANIFEST'
+MODEL_MANIFEST_SHA='63bb921cbdd341fb2f40db191cbc1ce8df6cb8892583e480b51f10c72ace6312'
 OUT=Path('/kaggle/working')
 OUTPUTS=('ch1-author-pilot.wav','ch1-author-pilot-report.json')
 
@@ -105,7 +105,7 @@ def isolated_pip(py,args,deadline,env):
     run(command,deadline,env,'PIP')
 
 def verify_model_bundle(root, scratch, deadline):
-    # Stage must replace this placeholder with the independently verified manifest digest.
+    # Pinned by read-only reconciliation; hash every weight before loading.
     if not re.fullmatch(r'[0-9a-f]{64}',MODEL_MANIFEST_SHA): raise RuntimeError('MODEL_MANIFEST_NOT_PINNED')
     manifests=list(Path(root).rglob('model-manifest.json'))
     if len(manifests)!=1 or manifests[0].is_symlink() or manifests[0].stat().st_size>256*1024: raise RuntimeError('MODEL_MANIFEST_LAYOUT')

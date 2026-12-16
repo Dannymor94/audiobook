@@ -141,3 +141,22 @@ def test_model_dataset_requires_verified_pin(tmp_path,monkeypatch):
     monkeypatch.setattr(m,'MODEL_MANIFEST_SHA','UNVERIFIED_DATASET_MANIFEST')
     with pytest.raises(RuntimeError,match='NOT_PINNED'):
         m.verify_model_bundle(tmp_path,tmp_path,time.monotonic()+10)
+
+def test_stage_and_notebook_share_verified_pin():
+    stage=src.with_name('stage_ch1_author.py').read_text()
+    parsed=ast.parse(stage)
+    def assigned(name):
+        return [ast.literal_eval(n.value) for n in parsed.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id==name for t in n.targets)]
+    assert assigned('MODEL_MANIFEST_SHA')==[m.MODEL_MANIFEST_SHA]
+    assert m.MODEL_MANIFEST_SHA=='63bb921cbdd341fb2f40db191cbc1ce8df6cb8892583e480b51f10c72ace6312'
+    assert assigned('MODEL_DATASET')==['dannymorozov/audiobook-ch1-model-r4-49878192575']
+    # Execute only pure attachment validation without importing SDK or accessing network.
+    func=next(n for n in parsed.body if isinstance(n,ast.FunctionDef) and n.name=='attachment_readback_ok')
+    ns={};exec(compile(ast.Module(body=[func],type_ignores=[]),'stage-helper','exec'),ns)
+    check=ns['attachment_readback_ok']
+    expected=['owner/reference/1','owner/model/1']
+    assert check(expected,expected)
+    assert check(['owner/model','owner/reference'],expected)
+    assert not check(['owner/model/2','owner/reference'],expected)
+    assert not check(['owner/model','owner/model/1'],expected)
+    assert not check(['owner/reference'],expected)

@@ -1,8 +1,53 @@
 """One-time owner-authorized CPU-disabled QUICK_SAVE; never a GPU submission."""
-import ast, json, os, re, hashlib, urllib.request, urllib.error
+import ast, json, os, re, hashlib, urllib.request, urllib.error, subprocess, tempfile, zipfile
 from pathlib import Path
 from kagglesdk.kernels.types.kernels_api_service import ApiSaveKernelRequest, ApiGetKernelRequest
 from kagglesdk.kernels.types.kernels_enums import KernelExecutionType
+
+MODEL_DATASET="dannymorozov/audiobook-ch1-model-r4-49878192575"
+MODEL_MANIFEST_SHA="63bb921cbdd341fb2f40db191cbc1ce8df6cb8892583e480b51f10c72ace6312"
+
+def verify_private_model(api):
+    from kagglesdk.datasets.types.dataset_api_service import ApiGetDatasetRequest
+    req=ApiGetDatasetRequest()
+    req.owner_slug,req.dataset_slug=MODEL_DATASET.split("/")
+    with api.build_kaggle_client() as client:
+        meta=client.datasets.dataset_api_client.get_dataset(req).to_dict()
+    if meta.get("ref")!=MODEL_DATASET or meta.get("isPrivate") is not True or meta.get("currentVersionNumber")!=1:
+        raise RuntimeError("MODEL_DATASET_METADATA_UNVERIFIED")
+    fl=api.dataset_list_files(MODEL_DATASET+"/1")
+    if fl.error_message or fl.next_page_token or not fl.files:
+        raise RuntimeError("MODEL_DATASET_FILES_UNVERIFIED")
+    names=[f.name for f in fl.files]
+    with tempfile.TemporaryDirectory(prefix="stage-r4-manifest-") as tmp:
+        subprocess.run(["kaggle","datasets","download","-d",MODEL_DATASET+"/1","-f","model-manifest.json","-p",tmp,"-q"],check=True,timeout=60)
+        p=Path(tmp)/"model-manifest.json"
+        z=Path(tmp)/"model-manifest.json.zip"
+        if p.is_file() and not z.exists() and p.stat().st_size<=256*1024:
+            raw=p.read_bytes()
+        elif z.is_file() and not p.exists() and z.stat().st_size<=256*1024:
+            with zipfile.ZipFile(z) as f:
+                entries=f.infolist()
+                if len(entries)!=1 or entries[0].filename!="model-manifest.json" or entries[0].file_size>256*1024:
+                    raise RuntimeError("MODEL_MANIFEST_ZIP_LAYOUT")
+                raw=f.read(entries[0])
+        else: raise RuntimeError("MODEL_MANIFEST_LAYOUT")
+    if hashlib.sha256(raw).hexdigest()!=MODEL_MANIFEST_SHA: raise RuntimeError("MODEL_MANIFEST_SHA")
+    files=json.loads(raw)["files"]
+    if len(files)!=11 or sum(v["bytes"] for v in files)!=4544170364:
+        raise RuntimeError("MODEL_MANIFEST_COUNT")
+    expected={"model-manifest.json"}|{"model/"+v["path"] for v in files}
+    if set(names)!=expected or len(names)!=len(expected):
+        raise RuntimeError("MODEL_DATASET_LAYOUT")
+    print("PRIVATE_MODEL_DATASET_PASS",MODEL_DATASET+"/1",MODEL_MANIFEST_SHA,flush=True)
+
+def attachment_readback_ok(value, expected):
+    # Kaggle may omit version labels in GetKernel metadata; current v1 was verified
+    # immediately before saving version-qualified data sources.
+    return (isinstance(value,list) and len(value)==len(expected)
+        and all(isinstance(v,str) for v in value)
+        and {v.removesuffix("/1") for v in value}=={v.removesuffix("/1") for v in expected}
+        and all(v in expected or v+"/1" in expected for v in value))
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):
@@ -27,7 +72,7 @@ def main():
     if os.environ.get("GITHUB_RUN_ATTEMPT")!="1": raise RuntimeError("NO_RETRY")
     run=os.environ["GITHUB_RUN_ID"]
     if not re.fullmatch(r"[0-9]{6,20}",run): raise RuntimeError("RUN_ID")
-    slug="audiobook-ch1-author-r3-"+run
+    slug="audiobook-ch1-author-r4-"+run
     ref="dannymorozov/"+slug
     from kaggle.api.kaggle_api_extended import KaggleApi
     api=KaggleApi();api.authenticate()
@@ -53,15 +98,19 @@ def main():
     if set(names) not in ({"Audiobook-CH1-private-reference.zip"},{"ref_ch1.wav","ref_ch1.txt","reference-receipt.json"}):
         raise RuntimeError("DATASET_LAYOUT_UNVERIFIED")
     print("PRIVATE_REFERENCE_DATASET_PASS",dataset,1,len(names),flush=True)
+    verify_private_model(api)
+    sources=[dataset+"/1",MODEL_DATASET+"/1"]
     source=Path(__file__).with_name("ch1_author_pilot_cell.py").read_text()
     parsed=ast.parse(source)
+    pins=[ast.literal_eval(n.value) for n in parsed.body if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="MODEL_MANIFEST_SHA" for t in n.targets)]
+    if pins!=[MODEL_MANIFEST_SHA]: raise RuntimeError("SOURCE_MODEL_PIN_MISMATCH")
     for n in parsed.body:
         if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=="worker" for t in n.targets):
             ast.parse(ast.literal_eval(n.value))
             break
     else: raise RuntimeError("WORKER_MISSING")
     notebook={"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"cells":[
-        {"id":"k4-note","cell_type":"markdown","metadata":{},"source":["# Audiobook CH1 — author pilot R3\n","Private author voice test with synthetic text only. Manually enable GPU T4 x2 and Internet, run the single code cell once. SoX and Python dependencies install automatically. Download WAV and JSON from Output before stopping after PASS; stop immediately on error or 10 minutes. Local timeout is not provider timeout. Do not publish or share."]},
+        {"id":"k4-note","cell_type":"markdown","metadata":{},"source":["# Audiobook CH1 — author pilot R4\n","Private author voice test with synthetic text only. Manually enable GPU T4 x2 and Internet, run the single code cell once. Weights are attached and verified locally; no Hugging Face model download. SoX and Python dependencies install automatically. Download WAV and JSON from Output before stopping after PASS; stop immediately on error or 10 minutes. Local timeout is not provider timeout. Do not publish or share."]},
         {"id":"k4-code","cell_type":"code","metadata":{},"execution_count":None,"outputs":[],"source":source.splitlines(keepends=True)}]}
     req=ApiSaveKernelRequest()
     req.slug=ref
@@ -73,14 +122,14 @@ def main():
     req.enable_gpu=False
     req.enable_tpu=False
     req.enable_internet=False
-    req.dataset_data_sources=[dataset+"/1"]
+    req.dataset_data_sources=sources
     req.kernel_execution_type=KernelExecutionType.QUICK_SAVE
     payload=req.to_dict()
     norm={k.replace("_","").lower():v for k,v in payload.items()}
     for k,v in {"slug":ref,"isprivate":True,"enablegpu":False,"enabletpu":False,"enableinternet":False,"kerneltype":"notebook"}.items():
         if k not in norm or type(norm[k])!=type(v) or norm[k]!=v: raise RuntimeError("WIRE_MISMATCH_"+k)
     if norm.get("kernelexecutiontype") not in ("QUICK_SAVE",3): raise RuntimeError("QUICK_SAVE_NOT_SERIALIZED")
-    if norm.get("datasetdatasources") != [dataset+"/1"] or norm.get("machineshape") or any(norm.get(k) for k in ("kerneldatasources","competitiondatasources","modeldatasources")):
+    if norm.get("datasetdatasources") != sources or norm.get("machineshape") or any(norm.get(k) for k in ("kerneldatasources","competitiondatasources","modeldatasources")):
         raise RuntimeError("UNEXPECTED_RESOURCE")
     print("CH1_STAGE_INTENT",ref,"QUICK_SAVE GPU=false TPU=false Internet=false",flush=True)
     # Unique run-specific slug, no overwrite or retry. A lookup error never certifies absence.
@@ -102,7 +151,9 @@ def main():
         raise RuntimeError("SAVED_METADATA_UNVERIFIED")
     if any(normalized.get(k,False) is not False for k in ("enablegpu","enabletpu","enableinternet")):
         raise RuntimeError("UNEXPECTED_ACCELERATOR_OR_NETWORK")
-    if normalized.get("datasetdatasources") not in ([dataset+"/1"],[dataset]): raise RuntimeError("ATTACHMENT_UNVERIFIED")
+    if not attachment_readback_ok(normalized.get("datasetdatasources"),sources): raise RuntimeError("ATTACHMENT_UNVERIFIED")
+    if any(normalized.get(k) for k in ("kerneldatasources","competitiondatasources","modeldatasources")):
+        raise RuntimeError("UNEXPECTED_SAVED_RESOURCE")
     if not isinstance(raw,str): raise RuntimeError("SOURCE_READBACK_MISSING")
     received=json.loads(raw)
     if len(received.get("cells",[]))!=2 or "".join(received["cells"][1]["source"])!=source:
