@@ -83,5 +83,14 @@ def test_bootstrap_no_ensurepip_command(tmp_path):
         m.create_isolated_python(tmp_path/'venv',time.monotonic()+60,{})
         commands=[c.args[0] for c in r.call_args_list]
         assert '--without-pip' in commands[0] and '--system-site-packages' in commands[0]
-        assert '--python' in commands[2]
+        assert commands[2][-1]=='--version'
         assert all('ensurepip' not in cmd for cmd in commands)
+
+def test_uv_fallback_command(monkeypatch):
+    import importlib.util
+    monkeypatch.setattr(importlib.util,'find_spec',lambda name: None)
+    monkeypatch.setattr(m.shutil,'which',lambda name: '/usr/bin/uv' if name=='uv' else None)
+    with patch.object(m,'run') as r:
+        m.isolated_pip('/tmp/isolated/bin/python',['install','--no-input','--retries','0','--timeout','30','--no-deps','fixture.whl'],time.monotonic()+60,{})
+        assert r.call_args.args[0]==['/usr/bin/uv','pip','install','--python','/tmp/isolated/bin/python','--no-deps','fixture.whl']
+        assert r.call_args.args[2]['UV_HTTP_RETRIES']=='0'

@@ -1,4 +1,4 @@
-# CH1 author pilot R3 — run this single cell once, with T4 x2 + Internet.
+# CH1 author pilot R4 candidate — run this single cell once, with T4 x2 + Internet.
 import os, sys, time, subprocess, tempfile, shutil, signal, hashlib, zipfile, io, wave
 import importlib.metadata as md
 from pathlib import Path
@@ -72,13 +72,35 @@ def create_isolated_python(root,deadline,env):
     run([sys.executable,'-m','venv','--without-pip','--system-site-packages',str(root)],deadline,env,'VENV',cap=60)
     py=str(root/'bin/python')
     run([py,'-c',"import sys,pathlib; assert pathlib.Path(sys.prefix).resolve()==pathlib.Path(sys.argv[1]).resolve() and sys.prefix!=sys.base_prefix",str(root)],deadline,env,'VENV_IDENTITY',cap=10)
-    run([sys.executable,'-m','pip','--python',py,'--version'],deadline,env,'PIP_TARGET',cap=20)
+    installer=installer_command(py)
+    run(installer+['--version'],deadline,env,'INSTALLER_TARGET',cap=20)
     print('VENV_PASS_WITHOUT_ENSUREPIP',flush=True)
     return py
 
+def installer_command(py):
+    # pip is optional in uv-created environments. uv targets the verified venv directly.
+    import importlib.util
+    if importlib.util.find_spec('pip') is not None:
+        return [sys.executable,'-m','pip','--python',str(py)]
+    uv=shutil.which('uv')
+    if not uv: raise RuntimeError('NO_PIP_OR_UV')
+    return [uv,'pip']
+
 def isolated_pip(py,args,deadline,env):
-    # pip's supported external interpreter mode targets this venv even if it has no pip.
-    run([sys.executable,'-m','pip','--python',str(py),*args],deadline,env,'PIP')
+    command=installer_command(py)
+    if command[-1]=='pip' and command[0]!=sys.executable:
+        if not args or args[0]!='install': raise RuntimeError('UV_INSTALL_ONLY')
+        # uv uses its own retry/timeout controls, not pip-specific flags.
+        tail=list(args[1:])
+        for flag in ('--retries','--timeout'):
+            if flag in tail:
+                i=tail.index(flag);del tail[i:i+2]
+        tail=[v for v in tail if v!='--no-input']
+        env=dict(env,UV_HTTP_RETRIES='0',UV_HTTP_TIMEOUT='30')
+        command+=['install','--python',str(py),*tail]
+    else:
+        command+=list(args)
+    run(command,deadline,env,'PIP')
 
 worker = r"""
 import os,sys,json,time,hashlib,importlib.metadata as md
