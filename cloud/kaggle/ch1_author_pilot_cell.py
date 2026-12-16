@@ -1,100 +1,158 @@
-# Run only after manually enabling T4 x2 and Internet in the Kaggle editor.
-import os, sys, time, subprocess, tempfile, shutil, importlib.metadata as md
+# CH1 author pilot R2 — run this single cell once, with T4 x2 + Internet.
+import os, sys, time, subprocess, tempfile, shutil, signal, hashlib, zipfile, io, wave
+import importlib.metadata as md
 from pathlib import Path
-from IPython.display import display, Audio
-start = time.monotonic()
-limit = 600
-out = Path('/kaggle/working')
+
+LIMIT=600
+MODEL='Qwen/Qwen3-TTS-12Hz-1.7B-Base'
+REVISION='fd4b254389122332181a7c3db7f27e918eec64e3'
+WAV_SHA='42e4a5433fec5d1361f001c8aaf66756c76c18e3347dbdf49c034f6270beb9e3'
+TXT_SHA='16e7a8102e2daf45c5ce44dfe259ba8d773806c72c77854d63146140dcb66977'
+OUT=Path('/kaggle/working')
+OUTPUTS=('ch1-author-pilot.wav','ch1-author-pilot-report.json')
+
+def read_reference(root):
+    root=Path(root)
+    wav_name,txt_name='ref_ch1.wav','ref_ch1.txt'
+    archives=list(root.rglob('Audiobook-CH1-private-reference.zip'))
+    wavs=list(root.rglob(wav_name))
+    txts=list(root.rglob(txt_name))
+    if len(archives)==1 and not wavs and not txts:
+        with zipfile.ZipFile(archives[0]) as z:
+            def exact(name,limit):
+                matches=[i for i in z.infolist() if Path(i.filename).name==name and not i.is_dir()]
+                if len(matches)!=1 or matches[0].file_size>limit: raise RuntimeError('ARCHIVE_LAYOUT')
+                return z.read(matches[0])
+            wb,tb=exact(wav_name,10*1024*1024),exact(txt_name,65536)
+    elif len(wavs)==len(txts)==1 and not archives:
+        if wavs[0].stat().st_size>10*1024*1024 or txts[0].stat().st_size>65536: raise RuntimeError('REFERENCE_SIZE')
+        wb,tb=wavs[0].read_bytes(),txts[0].read_bytes()
+    else: raise RuntimeError('REFERENCE_INPUT_AMBIGUOUS')
+    if hashlib.sha256(wb).hexdigest()!=WAV_SHA or hashlib.sha256(tb).hexdigest()!=TXT_SHA:
+        raise RuntimeError('REFERENCE_SHA_MISMATCH')
+    with wave.open(io.BytesIO(wb),'rb') as f:
+        if (f.getnchannels(),f.getsampwidth(),f.getframerate())!=(1,2,24000) or not 23.0<f.getnframes()/24000<23.3:
+            raise RuntimeError('REFERENCE_FORMAT')
+        if len(f.readframes(f.getnframes()))!=f.getnframes()*2: raise RuntimeError('REFERENCE_TRUNCATED')
+    if not 20<len(tb.decode('utf-8-sig').strip())<2000: raise RuntimeError('TRANSCRIPT_FORMAT')
+    return wb,tb
+
+def run(args,deadline,env=None,phase='PROCESS',cap=None):
+    remaining=deadline-time.monotonic()
+    if cap is not None: remaining=min(remaining,cap)
+    if remaining<=0: raise TimeoutError(phase+'_DEADLINE')
+    p=subprocess.Popen(args,env=env,start_new_session=True)
+    try:
+        rc=p.wait(timeout=remaining)
+        if rc: raise RuntimeError(phase+'_EXIT_'+str(rc))
+    except BaseException:
+        # Terminate the whole process group, not only the direct child.
+        try: os.killpg(p.pid,signal.SIGTERM)
+        except ProcessLookupError: pass
+        try: p.wait(timeout=3)
+        except subprocess.TimeoutExpired: pass
+        try: os.killpg(p.pid,signal.SIGKILL)
+        except ProcessLookupError: pass
+        p.wait()
+        raise
+
+def install_sox(deadline,env):
+    if not shutil.which('sox'):
+        print('SOX_INSTALL_START',flush=True)
+        run(['apt-get','-o','Acquire::Retries=0','-o','Acquire::http::Timeout=15','-o','Acquire::https::Timeout=15','update','-qq'],deadline,env,'APT_UPDATE',cap=90)
+        run(['apt-get','-o','Acquire::Retries=0','install','-y','-qq','--no-install-recommends','sox'],deadline,env,'APT_SOX',cap=90)
+    if not shutil.which('sox'): raise RuntimeError('SOX_INSTALL_FAILED')
+    run(['sox','--version'],deadline,env,'SOX_VERSION',cap=10)
+    print('SOX_PASS',flush=True)
+
 worker = r"""
-import json, time, hashlib, importlib.metadata as md
+import os,sys,json,time,hashlib,importlib.metadata as md
 from pathlib import Path
-import zipfile, io
-import torch, numpy as np, soundfile as sf
-from huggingface_hub import HfApi
+import torch,numpy as np,soundfile as sf
 from qwen_tts import Qwen3TTSModel
-out=Path('/kaggle/working')
+root=Path(sys.argv[1]);out=Path('/kaggle/working')
 model_id='Qwen/Qwen3-TTS-12Hz-1.7B-Base'
+revision='fd4b254389122332181a7c3db7f27e918eec64e3'
 text='На столе лежал старый ключ. За окном тихо шумел дождь.'
-assert torch.cuda.is_available() and 'T4' in torch.cuda.get_device_name(0)
-torch.manual_seed(42)
-torch.cuda.manual_seed_all(42)
-revision=HfApi().model_info(model_id, token=False).sha
-assert revision and len(revision)==40
-print('MODEL_REVISION',revision,flush=True)
-root=Path('/kaggle/input')
-wav_name='ref_ch1.wav'
-txt_name='ref_ch1.txt'
-archives=list(root.rglob('Audiobook-CH1-private-reference.zip'))
-wavs_in=list(root.rglob(wav_name))
-txts_in=list(root.rglob(txt_name))
-if len(archives)==1 and not wavs_in and not txts_in:
-    with zipfile.ZipFile(archives[0]) as z:
-        def read_exact(name,limit):
-            matches=[i for i in z.infolist() if Path(i.filename).name==name and not i.is_dir()]
-            assert len(matches)==1 and matches[0].file_size<=limit
-            return z.read(matches[0])
-        wav_bytes=read_exact(wav_name,10*1024*1024)
-        txt_bytes=read_exact(txt_name,65536)
-elif len(wavs_in)==len(txts_in)==1 and not archives:
-    assert wavs_in[0].stat().st_size<=10*1024*1024 and txts_in[0].stat().st_size<=65536
-    wav_bytes=wavs_in[0].read_bytes()
-    txt_bytes=txts_in[0].read_bytes()
-else: raise RuntimeError('REFERENCE_INPUT_AMBIGUOUS')
-assert hashlib.sha256(wav_bytes).hexdigest()=='42e4a5433fec5d1361f001c8aaf66756c76c18e3347dbdf49c034f6270beb9e3', 'REFERENCE_SHA_MISMATCH'
-assert hashlib.sha256(txt_bytes).hexdigest()=='16e7a8102e2daf45c5ce44dfe259ba8d773806c72c77854d63146140dcb66977', 'TRANSCRIPT_SHA_MISMATCH'
-audio,ref_sr=sf.read(io.BytesIO(wav_bytes),dtype='float32')
-assert audio.ndim==1 and ref_sr==24000 and 23.0<len(audio)/ref_sr<23.3 and np.isfinite(audio).all()
-ref_text=txt_bytes.decode('utf-8-sig').strip()
-assert 20<len(ref_text)<2000
-print('REFERENCE_READ_PASS',hashlib.sha256(wav_bytes).hexdigest(),hashlib.sha256(txt_bytes).hexdigest(),flush=True)
+assert torch.cuda.is_available() and torch.cuda.device_count()==2 and 'T4' in torch.cuda.get_device_name(0)
+assert md.version('qwen-tts')=='0.1.1' and md.version('transformers')=='4.57.3' and md.version('accelerate')=='1.12.0'
+for name,expected in [('ref_ch1.wav','42e4a5433fec5d1361f001c8aaf66756c76c18e3347dbdf49c034f6270beb9e3'),('ref_ch1.txt','16e7a8102e2daf45c5ce44dfe259ba8d773806c72c77854d63146140dcb66977')]:
+    assert hashlib.sha256((root/name).read_bytes()).hexdigest()==expected,'REFERENCE_SHA_MISMATCH'
+torch.manual_seed(42);torch.cuda.manual_seed_all(42)
 t0=time.perf_counter()
-model=Qwen3TTSModel.from_pretrained(model_id,revision=revision,device_map='cuda:0',dtype=torch.float16,attn_implementation='sdpa')
+model=Qwen3TTSModel.from_pretrained(str(root/'model'),device_map='cuda:0',dtype=torch.float16,attn_implementation='sdpa',local_files_only=True)
 torch.cuda.synchronize(0)
 load=time.perf_counter()-t0
 print('MODEL_LOAD_PASS',round(load,2),flush=True)
+audio,ref_sr=sf.read(root/'ref_ch1.wav',dtype='float32')
+assert audio.ndim==1 and ref_sr==24000 and np.isfinite(audio).all()
+ref_text=(root/'ref_ch1.txt').read_text(encoding='utf-8-sig').strip()
 torch.cuda.reset_peak_memory_stats(0)
 t0=time.perf_counter()
 with torch.inference_mode():
     prompt=model.create_voice_clone_prompt(ref_audio=(audio,ref_sr),ref_text=ref_text,x_vector_only_mode=False)
+    torch.cuda.synchronize(0)
+    prompt_seconds=time.perf_counter()-t0
+    t0=time.perf_counter()
     wavs,sr=model.generate_voice_clone(text=text,language='Russian',voice_clone_prompt=prompt,temperature=1.0,max_new_tokens=256)
 torch.cuda.synchronize(0)
 seconds=time.perf_counter()-t0
 assert len(wavs)==1
 wav=np.asarray(wavs[0]).squeeze()
-assert wav.ndim==1 and sr>0 and 0<len(wav)/sr<256/12*0.95 and np.isfinite(wav).all() and np.max(np.abs(wav))>1e-5
-p=out/'ch1-author-pilot.wav'
-sf.write(p,wav,sr,subtype='PCM_16')
-info=sf.info(p)
+assert wav.ndim==1 and sr==24000 and 0<len(wav)/sr<256/12*0.95 and np.isfinite(wav).all() and np.max(np.abs(wav))>1e-5
+p=out/'ch1-author-pilot.wav';tmp=p.with_suffix('.wav.part')
+sf.write(tmp,wav,sr,subtype='PCM_16',format='WAV')
+info=sf.info(tmp)
 assert info.frames==len(wav) and info.samplerate==sr
-report=dict(model=model_id,revision=revision,voice='author_icl_unverified',reference_sha256=hashlib.sha256(wav_bytes).hexdigest(),transcript_sha256=hashlib.sha256(txt_bytes).hexdigest(),dtype='float16',attention='sdpa',text=text,seed=42,device=torch.cuda.get_device_name(0),gpu_count=torch.cuda.device_count(),load_seconds=round(load,3),generation_seconds=round(seconds,3),audio_seconds=round(len(wav)/sr,3),rtf=round(seconds/(len(wav)/sr),4),peak_allocated_gib=round(torch.cuda.max_memory_allocated(0)/2**30,3),sample_rate=sr,sha256=hashlib.sha256(p.read_bytes()).hexdigest(),versions={k:md.version(k) for k in ('qwen-tts','torch','transformers','accelerate')})
-(out/'ch1-author-pilot-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+os.replace(tmp,p)
+report=dict(model=model_id,revision=revision,voice='author_icl_unverified',reference_sha256='42e4a5433fec5d1361f001c8aaf66756c76c18e3347dbdf49c034f6270beb9e3',transcript_sha256='16e7a8102e2daf45c5ce44dfe259ba8d773806c72c77854d63146140dcb66977',dtype='float16',attention='sdpa',text=text,seed=42,device=torch.cuda.get_device_name(0),gpu_count=torch.cuda.device_count(),load_seconds=round(load,3),prompt_seconds=round(prompt_seconds,3),generation_seconds=round(seconds,3),audio_seconds=round(len(wav)/sr,3),rtf=round(seconds/(len(wav)/sr),4),peak_allocated_gib=round(torch.cuda.max_memory_allocated(0)/2**30,3),peak_reserved_gib=round(torch.cuda.max_memory_reserved(0)/2**30,3),sample_rate=sr,sha256=hashlib.sha256(p.read_bytes()).hexdigest(),versions={k:md.version(k) for k in ('qwen-tts','torch','torchaudio','numpy','transformers','accelerate')})
+rp=out/'ch1-author-pilot-report.json';rtmp=rp.with_suffix('.json.part')
+rtmp.write_text(json.dumps(report,ensure_ascii=False,indent=2))
+os.replace(rtmp,rp)
 print('CH1_AUTHOR_TECHNICAL_PASS',json.dumps(report,ensure_ascii=False),flush=True)
 """
-def run(args,env=None):
-    remaining=limit-(time.monotonic()-start)
-    if remaining<=0: raise TimeoutError('Local time limit reached')
-    subprocess.run(args,check=True,timeout=remaining,env=env)
-try:
-    # CPU-safe even if provider unexpectedly executes QUICK_SAVE.
-    if not shutil.which('nvidia-smi'):
-        raise RuntimeError('No GPU: no install or download performed')
-    gpu=subprocess.run(['nvidia-smi','-L'],capture_output=True,text=True,timeout=15,check=True).stdout
-    assert gpu.count('Tesla T4')==2, 'Expected exactly two Tesla T4'
-    print(gpu,flush=True)
-    assert not any((out/n).exists() for n in ('ch1-author-pilot.wav','ch1-author-pilot-report.json')), 'Existing author pilot output; do not retry'
-    if not shutil.which('sox'): raise RuntimeError('SoX missing; stop session')
-    with tempfile.TemporaryDirectory(prefix='k4-') as tmp:
-        p=Path(tmp)
-        constraints=p/'constraints.txt'
-        constraints.write_text('\n'.join(k+'=='+md.version(k) for k in ('torch','torchaudio','numpy'))+'\n')
-        print('INSTALL_START',flush=True)
-        run([sys.executable,'-m','pip','install','--disable-pip-version-check','--no-input','--retries','0','--timeout','30','-c',str(constraints),'qwen-tts==0.1.1'])
-        print('INSTALL_PASS',flush=True)
-        script=p/'pilot.py'
-        script.write_text(worker)
-        env=dict(os.environ,HF_HUB_DISABLE_TELEMETRY='1',HF_HUB_DISABLE_IMPLICIT_TOKEN='1',TOKENIZERS_PARALLELISM='false',PYTHONUNBUFFERED='1')
-        env.pop('HF_TOKEN',None)
-        run([sys.executable,str(script)],env)
-    display(Audio(filename=str(out/'ch1-author-pilot.wav')))
-finally:
-    print('STOP SESSION NOW — local execution ending does not release Kaggle GPU allocation.',flush=True)
+def main():
+    deadline=time.monotonic()+LIMIT
+    try:
+        if not shutil.which('nvidia-smi'): raise RuntimeError('GPU_REQUIRED_NO_INSTALL')
+        gpu=subprocess.run(['nvidia-smi','-L'],capture_output=True,text=True,timeout=15,check=True).stdout
+        if gpu.count('Tesla T4')!=2: raise RuntimeError('T4_X2_REQUIRED')
+        print('GPU_PASS T4 x2',flush=True)
+        if any((OUT/n).exists() or (OUT/(n+'.part')).exists() for n in OUTPUTS): raise RuntimeError('OUTPUT_EXISTS_NO_RETRY')
+        wb,tb=read_reference('/kaggle/input')
+        print('REFERENCE_READ_PASS',flush=True)
+        if shutil.disk_usage(OUT).free<8*1024**3: raise RuntimeError('DISK_BELOW_8_GIB')
+        env=dict(os.environ,DEBIAN_FRONTEND='noninteractive',HF_HUB_DISABLE_TELEMETRY='1',HF_HUB_DISABLE_IMPLICIT_TOKEN='1',TOKENIZERS_PARALLELISM='false',PYTHONUNBUFFERED='1',PIP_DISABLE_PIP_VERSION_CHECK='1')
+        for k in ('HF_TOKEN','HUGGING_FACE_HUB_TOKEN','HF_HUB_OFFLINE','TRANSFORMERS_OFFLINE'):
+            env.pop(k,None)
+        install_sox(deadline,env)
+        with tempfile.TemporaryDirectory(prefix='ch1-r2-',dir=OUT) as tmp:
+            p=Path(tmp)
+            # Isolate pip writes; inherit Kaggle's existing GPU-enabled torch.
+            run([sys.executable,'-m','venv','--system-site-packages',str(p/'venv')],deadline,env,'VENV',cap=60)
+            py=str(p/'venv/bin/python')
+            constraints=p/'constraints.txt'
+            constraints.write_text('\n'.join(k+'=='+md.version(k) for k in ('torch','torchaudio','numpy'))+'\n')
+            print('INSTALL_START',flush=True)
+            run([py,'-m','pip','install','--no-input','--retries','0','--timeout','30','-c',str(constraints),'qwen-tts==0.1.1','transformers==4.57.3','accelerate==1.12.0'],deadline,env,'PIP')
+            run([py,'-c',"import torch,torchaudio,numpy,librosa,soundfile,sox; from qwen_tts import Qwen3TTSModel; assert torch.cuda.is_available() and torch.cuda.device_count()==2; print('IMPORT_PASS',flush=True)"],deadline,env,'IMPORT')
+            print('INSTALL_PASS',flush=True)
+            print('MODEL_DOWNLOAD_START',REVISION,flush=True)
+            run([py,'-c',"import sys; from huggingface_hub import snapshot_download; snapshot_download(repo_id=sys.argv[1],revision=sys.argv[2],local_dir=sys.argv[3],token=False)",MODEL,REVISION,str(p/'model')],deadline,env,'MODEL_DOWNLOAD')
+            if not (p/'model/model.safetensors').is_file() or not (p/'model/speech_tokenizer').is_dir(): raise RuntimeError('MODEL_FILES_MISSING')
+            print('MODEL_DOWNLOAD_PASS',flush=True)
+            # Private data enters the isolated worker only after public download;
+            # use local paths and HF offline flags during inference (not network sandbox).
+            (p/'ref_ch1.wav').write_bytes(wb);(p/'ref_ch1.txt').write_bytes(tb)
+            script=p/'pilot.py';script.write_text(worker)
+            env.update(HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1')
+            run([py,str(script),str(p)],deadline,env,'SYNTH')
+        from IPython.display import display,Audio,FileLink
+        display(Audio(filename=str(OUT/OUTPUTS[0])))
+        for n in OUTPUTS: display(FileLink(str(OUT/n)))
+        print('DOWNLOAD WAV AND JSON NOW from Output /kaggle/working, then stop session.',flush=True)
+    finally:
+        print('STOP SESSION after downloading outputs or immediately on error. Local deadline does not release Kaggle GPU allocation.',flush=True)
+
+if __name__=='__main__':
+    main()
