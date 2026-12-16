@@ -1,5 +1,5 @@
 # CH1 author pilot R4 candidate — run this single cell once, with T4 x2 + Internet.
-import os, sys, time, subprocess, tempfile, shutil, signal, hashlib, zipfile, io, wave
+import os, sys, time, subprocess, tempfile, shutil, signal, hashlib, zipfile, io, wave, json, re
 import importlib.metadata as md
 from pathlib import Path
 
@@ -8,6 +8,7 @@ MODEL='Qwen/Qwen3-TTS-12Hz-1.7B-Base'
 REVISION='fd4b254389122332181a7c3db7f27e918eec64e3'
 WAV_SHA='42e4a5433fec5d1361f001c8aaf66756c76c18e3347dbdf49c034f6270beb9e3'
 TXT_SHA='16e7a8102e2daf45c5ce44dfe259ba8d773806c72c77854d63146140dcb66977'
+MODEL_MANIFEST_SHA='UNVERIFIED_DATASET_MANIFEST'
 OUT=Path('/kaggle/working')
 OUTPUTS=('ch1-author-pilot.wav','ch1-author-pilot-report.json')
 
@@ -103,6 +104,70 @@ def isolated_pip(py,args,deadline,env):
         command+=list(args)
     run(command,deadline,env,'PIP')
 
+def verify_model_bundle(root, scratch, deadline):
+    # Stage must replace this placeholder with the independently verified manifest digest.
+    if not re.fullmatch(r'[0-9a-f]{64}',MODEL_MANIFEST_SHA): raise RuntimeError('MODEL_MANIFEST_NOT_PINNED')
+    manifests=list(Path(root).rglob('model-manifest.json'))
+    if len(manifests)!=1 or manifests[0].is_symlink() or manifests[0].stat().st_size>256*1024: raise RuntimeError('MODEL_MANIFEST_LAYOUT')
+    manifest_path=manifests[0]
+    raw=manifest_path.read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=MODEL_MANIFEST_SHA: raise RuntimeError('MODEL_MANIFEST_SHA')
+    manifest=json.loads(raw)
+    if manifest.get('model')!=MODEL or manifest.get('revision')!=REVISION: raise RuntimeError('MODEL_IDENTITY')
+    entries=manifest.get('files')
+    if not isinstance(entries,list) or not 1<=len(entries)<=128: raise RuntimeError('MODEL_MANIFEST_FILES')
+    expected={}
+    total=0
+    for item in entries:
+        name=item['path']; size=item['bytes']; sha=item['sha256']
+        if not isinstance(name,str) or not re.fullmatch(r'[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*',name) or any(v in ('.','..') for v in name.split('/')) or name in expected:
+            raise RuntimeError('MODEL_PATH')
+        if type(size)!=int or size<0 or not re.fullmatch(r'[0-9a-f]{64}',sha): raise RuntimeError('MODEL_FILE_RECORD')
+        total+=size
+        expected[name]=(size,sha)
+    if total>6*1024**3 or not {'config.json','model.safetensors','speech_tokenizer/model.safetensors'}.issubset(expected): raise RuntimeError('MODEL_REQUIRED_FILES')
+    def copy_and_check(source, name, target=None):
+        size,sha=expected[name]; h=hashlib.sha256(); count=0
+        sink=target.open('xb') if target is not None else None
+        try:
+            while True:
+                if time.monotonic()>=deadline: raise TimeoutError('MODEL_VERIFY_DEADLINE')
+                chunk=source.read(8*1024*1024)
+                if not chunk: break
+                count+=len(chunk)
+                if count>size: raise RuntimeError('MODEL_SIZE_MISMATCH')
+                h.update(chunk)
+                if sink is not None: sink.write(chunk)
+        finally:
+            if sink is not None: sink.close()
+        if count!=size or h.hexdigest()!=sha: raise RuntimeError('MODEL_FILE_SHA_MISMATCH')
+    base=manifest_path.parent
+    directory=base/'model'; archive=base/'model.zip'
+    if directory.is_dir() and not archive.exists():
+        actual={p.relative_to(directory).as_posix():p for p in directory.rglob('*') if p.is_file()}
+        if set(actual)!=set(expected) or any(p.is_symlink() for p in directory.rglob('*')) or directory.is_symlink(): raise RuntimeError('MODEL_DIRECTORY_LAYOUT')
+        for name,p in actual.items():
+            with p.open('rb') as source: copy_and_check(source,name)
+        model=directory
+    elif archive.is_file() and not archive.is_symlink() and not directory.exists():
+        model=Path(scratch)/'model'
+        if shutil.disk_usage(scratch).free<total+1024**3: raise RuntimeError('MODEL_EXTRACTION_DISK')
+        model.mkdir(exist_ok=False)
+        with zipfile.ZipFile(archive) as z:
+            mapping={}
+            for info in z.infolist():
+                if info.is_dir(): continue
+                name=info.filename.removeprefix('model/')
+                if name not in expected or name in mapping or info.file_size!=expected[name][0] or ((info.external_attr>>16)&0o170000)==0o120000: raise RuntimeError('MODEL_ARCHIVE_LAYOUT')
+                mapping[name]=info
+            if set(mapping)!=set(expected): raise RuntimeError('MODEL_ARCHIVE_MISSING')
+            for name,info in mapping.items():
+                target=model/name;target.parent.mkdir(parents=True,exist_ok=True)
+                with z.open(info) as source: copy_and_check(source,name,target)
+    else: raise RuntimeError('MODEL_DATASET_LAYOUT')
+    print('MODEL_DATASET_SHA_PASS',len(expected),total,flush=True)
+    return model
+
 worker = r"""
 import os,sys,json,time,hashlib,importlib.metadata as md
 from pathlib import Path
@@ -118,7 +183,7 @@ for name,expected in [('ref_ch1.wav','42e4a5433fec5d1361f001c8aaf66756c76c18e334
     assert hashlib.sha256((root/name).read_bytes()).hexdigest()==expected,'REFERENCE_SHA_MISMATCH'
 torch.manual_seed(42);torch.cuda.manual_seed_all(42)
 t0=time.perf_counter()
-model=Qwen3TTSModel.from_pretrained(str(root/'model'),device_map='cuda:0',dtype=torch.float16,attn_implementation='sdpa',local_files_only=True)
+model=Qwen3TTSModel.from_pretrained(str(Path(sys.argv[2])),device_map='cuda:0',dtype=torch.float16,attn_implementation='sdpa',local_files_only=True)
 torch.cuda.synchronize(0)
 load=time.perf_counter()-t0
 print('MODEL_LOAD_PASS',round(load,2),flush=True)
@@ -159,13 +224,14 @@ def main():
         if any((OUT/n).exists() or (OUT/(n+'.part')).exists() for n in OUTPUTS): raise RuntimeError('OUTPUT_EXISTS_NO_RETRY')
         wb,tb=read_reference('/kaggle/input')
         print('REFERENCE_READ_PASS',flush=True)
-        if shutil.disk_usage(OUT).free<8*1024**3: raise RuntimeError('DISK_BELOW_8_GIB')
+        if shutil.disk_usage(OUT).free<2*1024**3: raise RuntimeError('DISK_BELOW_2_GIB')
         env=dict(os.environ,DEBIAN_FRONTEND='noninteractive',HF_HUB_DISABLE_TELEMETRY='1',HF_HUB_DISABLE_IMPLICIT_TOKEN='1',TOKENIZERS_PARALLELISM='false',PYTHONUNBUFFERED='1',PIP_DISABLE_PIP_VERSION_CHECK='1')
         for k in ('HF_TOKEN','HUGGING_FACE_HUB_TOKEN','HF_HUB_OFFLINE','TRANSFORMERS_OFFLINE'):
             env.pop(k,None)
-        install_sox(deadline,env)
-        with tempfile.TemporaryDirectory(prefix='ch1-r3-',dir=OUT) as tmp:
+        with tempfile.TemporaryDirectory(prefix='ch1-r4-',dir=OUT) as tmp:
             p=Path(tmp)
+            model=verify_model_bundle('/kaggle/input',p,deadline)
+            install_sox(deadline,env)
             # Isolate pip writes; inherit Kaggle's existing GPU-enabled torch.
             py=create_isolated_python(p/'venv',deadline,env)
             constraints=p/'constraints.txt'
@@ -178,16 +244,11 @@ def main():
             run([py,'-c',"import importlib.metadata as m,json,sys; expected=json.loads(sys.argv[1]); actual={k:[m.version(k),str(m.distribution(k).locate_file(k).resolve())] for k in expected}; assert actual==expected,'BASE_GPU_PACKAGE_CHANGED'; print('GPU_PACKAGE_IDENTITY_PASS',flush=True)",json.dumps(expected)],deadline,env,'GPU_PACKAGE_IDENTITY',cap=20)
             run([py,'-c',"import torch,torchaudio,numpy,librosa,soundfile,sox; from qwen_tts import Qwen3TTSModel; assert torch.cuda.is_available() and torch.cuda.device_count()==2; print('IMPORT_PASS',flush=True)"],deadline,env,'IMPORT')
             print('INSTALL_PASS',flush=True)
-            print('MODEL_DOWNLOAD_START',REVISION,flush=True)
-            run([py,'-c',"import sys; from huggingface_hub import snapshot_download; snapshot_download(repo_id=sys.argv[1],revision=sys.argv[2],local_dir=sys.argv[3],token=False)",MODEL,REVISION,str(p/'model')],deadline,env,'MODEL_DOWNLOAD')
-            if not (p/'model/model.safetensors').is_file() or not (p/'model/speech_tokenizer').is_dir(): raise RuntimeError('MODEL_FILES_MISSING')
-            print('MODEL_DOWNLOAD_PASS',flush=True)
-            # Private data enters the isolated worker only after public download;
-            # use local paths and HF offline flags during inference (not network sandbox).
+            # All weights already verified from the attached private Dataset. No HF download.
             (p/'ref_ch1.wav').write_bytes(wb);(p/'ref_ch1.txt').write_bytes(tb)
             script=p/'pilot.py';script.write_text(worker)
             env.update(HF_HUB_OFFLINE='1',TRANSFORMERS_OFFLINE='1')
-            run([py,str(script),str(p)],deadline,env,'SYNTH')
+            run([py,str(script),str(p),str(model)],deadline,env,'SYNTH')
         from IPython.display import display,Audio,FileLink
         display(Audio(filename=str(OUT/OUTPUTS[0])))
         for n in OUTPUTS: display(FileLink(str(OUT/n)))

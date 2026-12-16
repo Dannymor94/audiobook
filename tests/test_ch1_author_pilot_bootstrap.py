@@ -94,3 +94,50 @@ def test_uv_fallback_command(monkeypatch):
         m.isolated_pip('/tmp/isolated/bin/python',['install','--no-input','--retries','0','--timeout','30','--no-deps','fixture.whl'],time.monotonic()+60,{})
         assert r.call_args.args[0]==['/usr/bin/uv','pip','install','--python','/tmp/isolated/bin/python','--no-deps','fixture.whl']
         assert r.call_args.args[2]['UV_HTTP_RETRIES']=='0'
+
+def fixture_model(tmp_path,monkeypatch,archive=False):
+    import json
+    base=tmp_path/'dataset';base.mkdir()
+    entries={'config.json':b'{}','model.safetensors':b'model','speech_tokenizer/model.safetensors':b'tokenizer'}
+    manifest={'model':m.MODEL,'revision':m.REVISION,'files':[{'path':n,'bytes':len(v),'sha256':hashlib.sha256(v).hexdigest()} for n,v in entries.items()]}
+    raw=json.dumps(manifest).encode()
+    (base/'model-manifest.json').write_bytes(raw)
+    monkeypatch.setattr(m,'MODEL_MANIFEST_SHA',hashlib.sha256(raw).hexdigest())
+    if archive:
+        with zipfile.ZipFile(base/'model.zip','w') as z:
+            for n,v in entries.items(): z.writestr('model/'+n,v)
+    else:
+        for n,v in entries.items():
+            p=base/'model'/n;p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(v)
+    scratch=tmp_path/'scratch';scratch.mkdir()
+    return base,scratch
+
+@pytest.mark.parametrize('archive',[False,True])
+def test_model_dataset_verified(tmp_path,monkeypatch,archive):
+    base,scratch=fixture_model(tmp_path,monkeypatch,archive)
+    p=m.verify_model_bundle(base,scratch,time.monotonic()+10)
+    assert (p/'model.safetensors').read_bytes()==b'model'
+
+def test_model_dataset_rejects_bad_weight(tmp_path,monkeypatch):
+    base,scratch=fixture_model(tmp_path,monkeypatch)
+    (base/'model/model.safetensors').write_bytes(b'wrong')
+    with pytest.raises(RuntimeError,match='SHA_MISMATCH'):
+        m.verify_model_bundle(base,scratch,time.monotonic()+10)
+
+def test_model_dataset_rejects_manifest_mismatch(tmp_path,monkeypatch):
+    base,scratch=fixture_model(tmp_path,monkeypatch)
+    (base/'model-manifest.json').write_bytes(b'{}')
+    with pytest.raises(RuntimeError,match='MANIFEST_SHA'):
+        m.verify_model_bundle(base,scratch,time.monotonic()+10)
+
+def test_model_dataset_rejects_archive_extra(tmp_path,monkeypatch):
+    base,scratch=fixture_model(tmp_path,monkeypatch,True)
+    with zipfile.ZipFile(base/'model.zip','a') as z: z.writestr('../outside','bad')
+    with pytest.raises(RuntimeError,match='ARCHIVE_LAYOUT'):
+        m.verify_model_bundle(base,scratch,time.monotonic()+10)
+    assert not (scratch/'outside').exists()
+
+def test_model_dataset_requires_verified_pin(tmp_path,monkeypatch):
+    monkeypatch.setattr(m,'MODEL_MANIFEST_SHA','UNVERIFIED_DATASET_MANIFEST')
+    with pytest.raises(RuntimeError,match='NOT_PINNED'):
+        m.verify_model_bundle(tmp_path,tmp_path,time.monotonic()+10)
