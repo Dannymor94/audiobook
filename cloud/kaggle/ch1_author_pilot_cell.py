@@ -73,7 +73,8 @@ def create_isolated_python(root,deadline,env):
     py=str(root/'bin/python')
     run([py,'-c',"import sys,pathlib; assert pathlib.Path(sys.prefix).resolve()==pathlib.Path(sys.argv[1]).resolve() and sys.prefix!=sys.base_prefix",str(root)],deadline,env,'VENV_IDENTITY',cap=10)
     installer=installer_command(py)
-    run(installer+['--version'],deadline,env,'INSTALLER_TARGET',cap=20)
+    probe=installer+['list','--python',py] if installer[-1]=='pip' else installer+['--version']
+    run(probe,deadline,env,'INSTALLER_TARGET',cap=20)
     print('VENV_PASS_WITHOUT_ENSUREPIP',flush=True)
     return py
 

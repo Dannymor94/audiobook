@@ -83,7 +83,7 @@ def test_bootstrap_no_ensurepip_command(tmp_path):
         m.create_isolated_python(tmp_path/'venv',time.monotonic()+60,{})
         commands=[c.args[0] for c in r.call_args_list]
         assert '--without-pip' in commands[0] and '--system-site-packages' in commands[0]
-        assert commands[2][-1]=='--version'
+        assert commands[2][-1]=='--version' or commands[2][-3:-1]==['list','--python']
         assert all('ensurepip' not in cmd for cmd in commands)
 
 def test_uv_fallback_command(monkeypatch):
