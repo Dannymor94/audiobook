@@ -54,3 +54,34 @@ def test_deadline_before_launch():
 
 def test_worker_and_notebook_syntax():
     ast.parse(src.read_text());ast.parse(m.worker)
+
+def test_venv_without_ensurepip_real_install(tmp_path,monkeypatch):
+    # Real external pip installation from an offline minimal wheel, not a mock.
+    import os, sys, json, subprocess
+    package='audio_r3_bootstrap_probe'
+    wheel=tmp_path/(package+'-1.0-py3-none-any.whl')
+    info=package+'-1.0.dist-info/'
+    with zipfile.ZipFile(wheel,'w') as z:
+        z.writestr(package+'.py','VALUE = 731\n')
+        z.writestr(info+'METADATA','Metadata-Version: 2.1\nName: audio-r3-bootstrap-probe\nVersion: 1.0\n')
+        z.writestr(info+'WHEEL','Wheel-Version: 1.0\nGenerator: synthetic-test\nRoot-Is-Purelib: true\nTag: py3-none-any\n')
+        z.writestr(info+'RECORD','')
+    root=tmp_path/'venv'
+    env=dict(os.environ,PIP_NO_INDEX='1',PIP_DISABLE_PIP_VERSION_CHECK='1')
+    deadline=time.monotonic()+60
+    py=m.create_isolated_python(root,deadline,env)
+    m.isolated_pip(py,['install','--no-index','--no-deps',str(wheel)],deadline,env)
+    raw=subprocess.check_output([py,'-c','import '+package+' as p; import json,sys; print(json.dumps([p.VALUE,p.__file__,sys.prefix]))'],text=True,timeout=10)
+    value,module,prefix=json.loads(raw)
+    assert value==731 and Path(module).resolve().is_relative_to(root.resolve())
+    assert Path(prefix).resolve()==root.resolve()
+    # Synthetic package must not have been installed to the original interpreter.
+    assert subprocess.run([sys.executable,'-c','import '+package],capture_output=True,timeout=10).returncode!=0
+
+def test_bootstrap_no_ensurepip_command(tmp_path):
+    with patch.object(m,'run') as r:
+        m.create_isolated_python(tmp_path/'venv',time.monotonic()+60,{})
+        commands=[c.args[0] for c in r.call_args_list]
+        assert '--without-pip' in commands[0] and '--system-site-packages' in commands[0]
+        assert '--python' in commands[2]
+        assert all('ensurepip' not in cmd for cmd in commands)

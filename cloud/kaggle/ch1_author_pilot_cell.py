@@ -1,4 +1,4 @@
-# CH1 author pilot R2 — run this single cell once, with T4 x2 + Internet.
+# CH1 author pilot R3 — run this single cell once, with T4 x2 + Internet.
 import os, sys, time, subprocess, tempfile, shutil, signal, hashlib, zipfile, io, wave
 import importlib.metadata as md
 from pathlib import Path
@@ -65,6 +65,21 @@ def install_sox(deadline,env):
     run(['sox','--version'],deadline,env,'SOX_VERSION',cap=10)
     print('SOX_PASS',flush=True)
 
+def create_isolated_python(root,deadline,env):
+    # Kaggle may lack working ensurepip. Never invoke it and never install into base.
+    root=Path(root)
+    if root.exists(): raise RuntimeError('VENV_ALREADY_EXISTS')
+    run([sys.executable,'-m','venv','--without-pip','--system-site-packages',str(root)],deadline,env,'VENV',cap=60)
+    py=str(root/'bin/python')
+    run([py,'-c',"import sys,pathlib; assert pathlib.Path(sys.prefix).resolve()==pathlib.Path(sys.argv[1]).resolve() and sys.prefix!=sys.base_prefix",str(root)],deadline,env,'VENV_IDENTITY',cap=10)
+    run([sys.executable,'-m','pip','--python',py,'--version'],deadline,env,'PIP_TARGET',cap=20)
+    print('VENV_PASS_WITHOUT_ENSUREPIP',flush=True)
+    return py
+
+def isolated_pip(py,args,deadline,env):
+    # pip's supported external interpreter mode targets this venv even if it has no pip.
+    run([sys.executable,'-m','pip','--python',str(py),*args],deadline,env,'PIP')
+
 worker = r"""
 import os,sys,json,time,hashlib,importlib.metadata as md
 from pathlib import Path
@@ -126,15 +141,18 @@ def main():
         for k in ('HF_TOKEN','HUGGING_FACE_HUB_TOKEN','HF_HUB_OFFLINE','TRANSFORMERS_OFFLINE'):
             env.pop(k,None)
         install_sox(deadline,env)
-        with tempfile.TemporaryDirectory(prefix='ch1-r2-',dir=OUT) as tmp:
+        with tempfile.TemporaryDirectory(prefix='ch1-r3-',dir=OUT) as tmp:
             p=Path(tmp)
             # Isolate pip writes; inherit Kaggle's existing GPU-enabled torch.
-            run([sys.executable,'-m','venv','--system-site-packages',str(p/'venv')],deadline,env,'VENV',cap=60)
-            py=str(p/'venv/bin/python')
+            py=create_isolated_python(p/'venv',deadline,env)
             constraints=p/'constraints.txt'
             constraints.write_text('\n'.join(k+'=='+md.version(k) for k in ('torch','torchaudio','numpy'))+'\n')
             print('INSTALL_START',flush=True)
-            run([py,'-m','pip','install','--no-input','--retries','0','--timeout','30','-c',str(constraints),'qwen-tts==0.1.1','transformers==4.57.3','accelerate==1.12.0'],deadline,env,'PIP')
+            isolated_pip(py,['install','--no-input','--retries','0','--timeout','30','-c',str(constraints),'qwen-tts==0.1.1','transformers==4.57.3','accelerate==1.12.0'],deadline,env)
+            # Verify CUDA packages were not replaced by pip inside the venv.
+            expected={k:[md.version(k),str(md.distribution(k).locate_file(k).resolve())] for k in ('torch','torchaudio','numpy')}
+            import json
+            run([py,'-c',"import importlib.metadata as m,json,sys; expected=json.loads(sys.argv[1]); actual={k:[m.version(k),str(m.distribution(k).locate_file(k).resolve())] for k in expected}; assert actual==expected,'BASE_GPU_PACKAGE_CHANGED'; print('GPU_PACKAGE_IDENTITY_PASS',flush=True)",json.dumps(expected)],deadline,env,'GPU_PACKAGE_IDENTITY',cap=20)
             run([py,'-c',"import torch,torchaudio,numpy,librosa,soundfile,sox; from qwen_tts import Qwen3TTSModel; assert torch.cuda.is_available() and torch.cuda.device_count()==2; print('IMPORT_PASS',flush=True)"],deadline,env,'IMPORT')
             print('INSTALL_PASS',flush=True)
             print('MODEL_DOWNLOAD_START',REVISION,flush=True)

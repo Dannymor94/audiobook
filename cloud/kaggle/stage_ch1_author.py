@@ -27,7 +27,7 @@ def main():
     if os.environ.get("GITHUB_RUN_ATTEMPT")!="1": raise RuntimeError("NO_RETRY")
     run=os.environ["GITHUB_RUN_ID"]
     if not re.fullmatch(r"[0-9]{6,20}",run): raise RuntimeError("RUN_ID")
-    slug="audiobook-ch1-author-r2-"+run
+    slug="audiobook-ch1-author-r3-"+run
     ref="dannymorozov/"+slug
     from kaggle.api.kaggle_api_extended import KaggleApi
     api=KaggleApi();api.authenticate()
@@ -61,7 +61,7 @@ def main():
             break
     else: raise RuntimeError("WORKER_MISSING")
     notebook={"nbformat":4,"nbformat_minor":5,"metadata":{"kernelspec":{"display_name":"Python 3","language":"python","name":"python3"}},"cells":[
-        {"id":"k4-note","cell_type":"markdown","metadata":{},"source":["# Audiobook CH1 — author pilot R2\n","Private author voice test with synthetic text only. Manually enable GPU T4 x2 and Internet, run the single code cell once. SoX and Python dependencies install automatically. Download WAV and JSON from Output before stopping after PASS; stop immediately on error or 10 minutes. Local timeout is not provider timeout. Do not publish or share."]},
+        {"id":"k4-note","cell_type":"markdown","metadata":{},"source":["# Audiobook CH1 — author pilot R3\n","Private author voice test with synthetic text only. Manually enable GPU T4 x2 and Internet, run the single code cell once. SoX and Python dependencies install automatically. Download WAV and JSON from Output before stopping after PASS; stop immediately on error or 10 minutes. Local timeout is not provider timeout. Do not publish or share."]},
         {"id":"k4-code","cell_type":"code","metadata":{},"execution_count":None,"outputs":[],"source":source.splitlines(keepends=True)}]}
     req=ApiSaveKernelRequest()
     req.slug=ref
