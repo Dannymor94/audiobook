@@ -37,15 +37,21 @@ def test_missing_gpu_does_not_install():
         with pytest.raises(RuntimeError,match='GPU_REQUIRED'): m.main()
         r.assert_not_called()
 
-def test_sox_installed():
-    with patch.object(m.shutil,'which',return_value='/usr/bin/sox'),patch.object(m,'run') as r:
-        m.install_sox(time.monotonic()+10,{})
-        assert r.call_count==1 and r.call_args.args[0]==['sox','--version']
+def test_12hz_model_does_not_require_sox(tmp_path):
+    import json
+    (tmp_path/'speech_tokenizer').mkdir()
+    (tmp_path/'config.json').write_text(json.dumps({'tokenizer_type':'qwen3_tts_tokenizer_12hz','tts_model_type':'base'}))
+    (tmp_path/'speech_tokenizer/config.json').write_text(json.dumps({'model_type':'qwen3_tts_tokenizer_12hz'}))
+    with patch.object(m.shutil,'which',return_value=None),patch.object(m,'run') as r:
+        m.require_12hz_model(tmp_path)
+        r.assert_not_called()
+    (tmp_path/'speech_tokenizer/config.json').write_text(json.dumps({'model_type':'qwen3_tts_tokenizer_25hz'}))
+    with pytest.raises(RuntimeError,match='MODEL_NOT_12HZ_BASE'):
+        m.require_12hz_model(tmp_path)
 
-def test_sox_missing():
-    with patch.object(m.shutil,'which',side_effect=[None,'/usr/bin/sox']),patch.object(m,'run') as r:
-        m.install_sox(time.monotonic()+10,{})
-        assert [c.args[0][0] for c in r.call_args_list]==['apt-get','apt-get','sox']
+def test_no_apt_in_gpu_notebook():
+    assert 'apt-get' not in src.read_text()
+    assert 'install_sox' not in src.read_text()
 
 def test_deadline_before_launch():
     with patch.object(m.subprocess,'Popen') as p:

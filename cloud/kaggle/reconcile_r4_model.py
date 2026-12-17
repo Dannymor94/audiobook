@@ -1,8 +1,6 @@
 """Read-only reconciliation of exactly the previously submitted public model dataset."""
 import hashlib, json, os, re, subprocess, tempfile, zipfile
 from pathlib import Path
-from kaggle.api.kaggle_api_extended import KaggleApi
-from kagglesdk.datasets.types.dataset_api_service import ApiGetDatasetRequest
 from huggingface_hub import HfApi, hf_hub_download
 
 REF='dannymorozov/audiobook-ch1-model-r4-49878192575'
@@ -45,6 +43,8 @@ def read_manifest(root):
     raise RuntimeError('MANIFEST_DOWNLOAD_LAYOUT')
 
 def main():
+    from kaggle.api.kaggle_api_extended import KaggleApi
+    from kagglesdk.datasets.types.dataset_api_service import ApiGetDatasetRequest
     if os.environ.get('GITHUB_RUN_ATTEMPT')!='1': raise RuntimeError('NO_RETRY')
     # No credential sent to Hugging Face; metadata and small public files only.
     expected=expected_manifest()

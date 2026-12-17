@@ -1,4 +1,4 @@
-# CH1 author pilot R4 — run this single cell once, with T4 x2 + Internet.
+# CH1 author pilot R5 — run this single cell once, with T4 x2 + Internet.
 import os, sys, time, subprocess, tempfile, shutil, signal, hashlib, zipfile, io, wave, json, re
 import importlib.metadata as md
 from pathlib import Path
@@ -57,14 +57,16 @@ def run(args,deadline,env=None,phase='PROCESS',cap=None):
         p.wait()
         raise
 
-def install_sox(deadline,env):
-    if not shutil.which('sox'):
-        print('SOX_INSTALL_START',flush=True)
-        run(['apt-get','-o','Acquire::Retries=0','-o','Acquire::http::Timeout=15','-o','Acquire::https::Timeout=15','update','-qq'],deadline,env,'APT_UPDATE',cap=90)
-        run(['apt-get','-o','Acquire::Retries=0','install','-y','-qq','--no-install-recommends','sox'],deadline,env,'APT_SOX',cap=90)
-    if not shutil.which('sox'): raise RuntimeError('SOX_INSTALL_FAILED')
-    run(['sox','--version'],deadline,env,'SOX_VERSION',cap=10)
-    print('SOX_PASS',flush=True)
+def require_12hz_model(model):
+    # The 25Hz tokenizer uses a system SoX executable; the 12Hz numpy
+    # encode/decode path is tested separately with real public weights.
+    cfg=json.loads((Path(model)/'config.json').read_text())
+    tok=json.loads((Path(model)/'speech_tokenizer/config.json').read_text())
+    if (cfg.get('tokenizer_type')!='qwen3_tts_tokenizer_12hz'
+        or cfg.get('tts_model_type')!='base'
+        or tok.get('model_type')!='qwen3_tts_tokenizer_12hz'):
+        raise RuntimeError('MODEL_NOT_12HZ_BASE')
+    print('MODEL_12HZ_PASS SYSTEM_SOX='+('present' if shutil.which('sox') else 'absent'),flush=True)
 
 def create_isolated_python(root,deadline,env):
     # Kaggle may lack working ensurepip. Never invoke it and never install into base.
@@ -221,17 +223,17 @@ def main():
         gpu=subprocess.run(['nvidia-smi','-L'],capture_output=True,text=True,timeout=15,check=True).stdout
         if gpu.count('Tesla T4')!=2: raise RuntimeError('T4_X2_REQUIRED')
         print('GPU_PASS T4 x2',flush=True)
-        if any((OUT/n).exists() or (OUT/(n+'.part')).exists() for n in OUTPUTS): raise RuntimeError('OUTPUT_EXISTS_NO_RETRY')
+        if any((OUT/n).exists() or (OUT/n).with_suffix(Path(n).suffix+'.part').exists() for n in OUTPUTS): raise RuntimeError('OUTPUT_EXISTS_NO_RETRY')
         wb,tb=read_reference('/kaggle/input')
         print('REFERENCE_READ_PASS',flush=True)
         if shutil.disk_usage(OUT).free<2*1024**3: raise RuntimeError('DISK_BELOW_2_GIB')
         env=dict(os.environ,DEBIAN_FRONTEND='noninteractive',HF_HUB_DISABLE_TELEMETRY='1',HF_HUB_DISABLE_IMPLICIT_TOKEN='1',TOKENIZERS_PARALLELISM='false',PYTHONUNBUFFERED='1',PIP_DISABLE_PIP_VERSION_CHECK='1')
         for k in ('HF_TOKEN','HUGGING_FACE_HUB_TOKEN','HF_HUB_OFFLINE','TRANSFORMERS_OFFLINE'):
             env.pop(k,None)
-        with tempfile.TemporaryDirectory(prefix='ch1-r4-',dir=OUT) as tmp:
+        with tempfile.TemporaryDirectory(prefix='ch1-r5-',dir=OUT) as tmp:
             p=Path(tmp)
             model=verify_model_bundle('/kaggle/input',p,deadline)
-            install_sox(deadline,env)
+            require_12hz_model(model)
             # Isolate pip writes; inherit Kaggle's existing GPU-enabled torch.
             py=create_isolated_python(p/'venv',deadline,env)
             constraints=p/'constraints.txt'

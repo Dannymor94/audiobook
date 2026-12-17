@@ -1,0 +1,23 @@
+name: R5 real 12Hz codec CPU proof
+on:
+  push:
+    branches: [research/kaggle-v04-quota]
+permissions:
+  contents: read
+jobs:
+  codec:
+    if: github.event.head_commit.message == 'R5 eliminate apt from 12Hz pilot and test real codec on CPU' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.2.0
+      - run: uv python install 3.11
+      - run: uv sync --extra dev
+      - name: Real public model tokenizer encode and decode without system SoX
+        env:
+          HF_HUB_DISABLE_TELEMETRY: '1'
+          HF_HUB_DISABLE_IMPLICIT_TOKEN: '1'
+        run: uv run --no-sync python cloud/kaggle/r5_cpu_codec_smoke.py
