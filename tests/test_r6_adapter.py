@@ -29,6 +29,12 @@ class Tests(unittest.TestCase):
         self.assertEqual(len(pilot["items"]), 12)
         self.assertEqual(pilot["items"], rows[2:14])
         self.assertEqual(plan.validate_pilot(pilot), rows[2:14])
+    def test_oversize_source_row_is_skipped(self):
+        rows = [item(1), item(2), item(3)]
+        rows[0]["token_cap"] = 800
+        rows[0].pop("input_sha256")
+        rows[0]["input_sha256"] = plan.digest(plan.canonical(rows[0]))
+        self.assertEqual(plan.select(source(rows))["items"], rows[1:])
     def test_hash_rejected(self):
         rows = [item(1), item(2)]
         rows[0]["input"] = "modified"

@@ -30,7 +30,7 @@ def validate_item(item):
         raise ValueError("INPUT_TEXT")
     if type(item["seed"]) is not int or not 0 <= item["seed"] < 2**32:
         raise ValueError("SEED")
-    if type(item["token_cap"]) is not int or not 1 <= item["token_cap"] <= 512:
+    if type(item["token_cap"]) is not int or item["token_cap"] < 1:
         raise ValueError("CAP")
 
 def validate_profile(plan):
@@ -49,8 +49,8 @@ def validate_pilot(plan):
         raise ValueError("PILOT_COUNT")
     for item in items:
         validate_item(item)
-        if item.get("carrier") is not None or item.get("locked") is not False:
-            raise ValueError("PILOT_CARRIER_OR_LOCKED")
+        if item.get("carrier") is not None or item.get("locked") is not False or item["token_cap"] > 512:
+            raise ValueError("PILOT_CARRIER_LOCK_OR_CAP")
     if sum(len(i["input"]) for i in items) > 1200 or sum(i["token_cap"] for i in items) > 2160:
         raise ValueError("PILOT_BUDGET")
     if [i["n"] for i in items] != sorted(i["n"] for i in items):
@@ -65,7 +65,7 @@ def select(raw):
     items = []
     for item in source["items"]:
         validate_item(item)
-        if item.get("carrier") is not None or item.get("locked") is not False:
+        if item.get("carrier") is not None or item.get("locked") is not False or item["token_cap"] > 512:
             continue
         if sum(len(i["input"]) for i in items) + len(item["input"]) > 1200:
             continue
