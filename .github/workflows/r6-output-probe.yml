@@ -1,4 +1,4 @@
-name: R6 saved output probe (read only)
+name: R6.1 saved output probe (read only)
 on:
   push:
     branches: [ops/r6-output-probe]
@@ -20,7 +20,10 @@ jobs:
           test -n "$KAGGLE_API_TOKEN" || { echo SECRET_MISSING; exit 1; }
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
-          if ! timeout 60s kaggle kernels files dannymorozov/notebook912ffa958d/1 --csv --page-size 200 >"$tmp/list" 2>"$tmp/error"; then
+          if timeout 60s kaggle kernels status dannymorozov/notebooke0502b4943 >"$tmp/status" 2>"$tmp/status_error"; then
+            python3 -c 'import re,sys; s=open(sys.argv[1]).read().lower(); m=re.search(r"\b(complete|completed|running|queued|pending|error|failed|cancelled|canceled)\b",s); print("KAGGLE_STATUS",m.group(1).upper() if m else "UNKNOWN")' "$tmp/status"
+          else echo STATUS_QUERY_FAILED; fi
+          if ! timeout 60s kaggle kernels files dannymorozov/notebooke0502b4943 --csv --page-size 200 >"$tmp/list" 2>"$tmp/error"; then
             if grep -Eiq '401|unauthorized|authentication' "$tmp/error"; then echo AUTH_FAILED
             elif grep -Eiq '403|forbidden' "$tmp/error"; then echo ACCESS_DENIED
             elif grep -Eiq '404|not found' "$tmp/error"; then echo NOT_FOUND
@@ -34,6 +37,7 @@ jobs:
           files=[r for r in rows if any(x.strip().lower().endswith(('.wav','.json','.zip')) for x in r)]
           for ext in ('.wav','.json','.zip'):
               print(ext.upper().lstrip('.')+'_COUNT',sum(any(x.strip().lower().endswith(ext) for x in r) for r in files))
+          print('R61_ZIP_PRESENT', int(any(any(x.strip().endswith('ch1-r6-results.zip') for x in r) for r in rows)))
           print('INVENTORY_ROWS', max(0,len(rows)-1))
           print('QUERY_PASS')
           PY
