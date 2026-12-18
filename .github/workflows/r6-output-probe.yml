@@ -1,4 +1,4 @@
-name: R6.1 saved diagnostics (read only)
+name: R6.1 GPU configuration diagnostic (read only)
 on:
   push:
     branches: [ops/r6-output-probe]
@@ -66,5 +66,27 @@ jobs:
           if 'Set the pilot SHA256 and confirm authorized private pilot first.' in s: print('DIAG_CODE CONFIRMATION_POSSIBLE')
           for kind in ('ModuleNotFoundError','FileNotFoundError','PermissionError','ImportError','KeyError','AssertionError','MemoryError','SyntaxError','OSError'):
               if re.search(r'\b'+kind+r':',s): print('EXCEPTION_TYPE',kind)
+          print('FILE_NOT_FOUND_NVIDIA_SMI',int(bool(re.search(r"FileNotFoundError:[^\r\n]{0,300}nvidia-smi",s))))
           print('LOG_QUERY_PASS',len(s),'chars')
+          PY
+
+      - name: Inspect metadata without exposing inputs
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -eu
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          if ! timeout 60s kaggle kernels pull dannymorozov/notebooke0502b4943 -m -p "$tmp" >"$tmp/stdout" 2>"$tmp/stderr"; then
+            echo METADATA_QUERY_FAILED
+            exit 1
+          fi
+          python3 - "$tmp/kernel-metadata.json" <<'PY'
+          import json,sys
+          x=json.load(open(sys.argv[1]))
+          for name in ('enable_gpu','enable_internet','is_private'):
+              v=x.get(name)
+              print('NOTEBOOK_'+name.upper(), str(v) if type(v) is bool else 'UNKNOWN')
+          print('NOTEBOOK_DATASET_COUNT',len(x.get('dataset_sources') or []))
           PY
