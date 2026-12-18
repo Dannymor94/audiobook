@@ -1,4 +1,4 @@
-name: R6.1 saved output probe (read only)
+name: R6.1 saved diagnostics (read only)
 on:
   push:
     branches: [ops/r6-output-probe]
@@ -40,4 +40,31 @@ jobs:
           print('R61_ZIP_PRESENT', int(any(any(x.strip().endswith('ch1-r6-results.zip') for x in r) for r in rows)))
           print('INVENTORY_ROWS', max(0,len(rows)-1))
           print('QUERY_PASS')
+          PY
+
+      - name: Diagnose saved notebook (allowlisted codes only)
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -eu
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          if ! timeout 60s kaggle kernels logs dannymorozov/notebooke0502b4943 >"$tmp/log" 2>"$tmp/error"; then
+            echo LOG_QUERY_FAILED
+            exit 1
+          fi
+          python3 - "$tmp/log" <<'PY'
+          import sys,re
+          s=open(sys.argv[1],errors='replace').read()
+          s=s.replace(r'\n','\n')
+          for code in ('GPU_PASS','REFERENCE_READ_PASS','MODEL_DATASET_SHA_PASS','VENV_PASS_WITHOUT_ENSUREPIP','WORKER_READY','CHUNK_PASS','R6_TECHNICAL_PASS','R61_ARCHIVE_PASS'):
+              print('MILESTONE',code,int(bool(re.search(r'(?m)^\s*'+code+r'\b',s))))
+          allowed=r'(?:R61_[A-Z_]+|PILOT_[A-Z_]+|T4_X2_REQUIRED|REFERENCE_[A-Z_]+|MODEL_[A-Z_]+|BASE_GPU_VERSION_CHANGED|RUNTIME_VERSIONS_CHANGED|PIP_EXIT_[0-9]+|VENV_[A-Z_]+|WORKER_FAILED|R6_DEADLINE|GPU_PACKAGE_IDENTITY_EXIT_[0-9]+|CHECKPOINT_[A-Z_]+|METRICS_IDENTITY|MISSING_RESULT|AUDIO_OR_CAP)'
+          codes=sorted(set(re.findall(r'(?:RuntimeError|ValueError|TimeoutError):\s*('+allowed+r')\b',s)))
+          for code in codes: print('DIAG_CODE',code)
+          if 'Set the pilot SHA256 and confirm authorized private pilot first.' in s: print('DIAG_CODE CONFIRMATION_POSSIBLE')
+          for kind in ('ModuleNotFoundError','FileNotFoundError','PermissionError','ImportError','KeyError','AssertionError','MemoryError','SyntaxError','OSError'):
+              if re.search(r'\b'+kind+r':',s): print('EXCEPTION_TYPE',kind)
+          print('LOG_QUERY_PASS',len(s),'chars')
           PY
