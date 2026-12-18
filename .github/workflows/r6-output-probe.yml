@@ -1,0 +1,39 @@
+name: R6 saved output probe (read only)
+on:
+  push:
+    branches: [ops/r6-output-probe]
+    paths: ['.github/workflows/r6-output-probe.yml']
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Install Kaggle CLI without credentials
+        run: python3 -m pip install --quiet kaggle
+      - name: Query saved output inventory (counts only)
+        env:
+          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+        shell: bash
+        run: |
+          set -eu
+          test -n "$KAGGLE_API_TOKEN" || { echo SECRET_MISSING; exit 1; }
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          if ! timeout 60s kaggle kernels files dannymorozov/notebook912ffa958d/1 --csv --page-size 200 >"$tmp/list" 2>"$tmp/error"; then
+            if grep -Eiq '401|unauthorized|authentication' "$tmp/error"; then echo AUTH_FAILED
+            elif grep -Eiq '403|forbidden' "$tmp/error"; then echo ACCESS_DENIED
+            elif grep -Eiq '404|not found' "$tmp/error"; then echo NOT_FOUND
+            else echo QUERY_FAILED; fi
+            exit 1
+          fi
+          python3 - "$tmp/list" <<'PY'
+          import csv,sys
+          with open(sys.argv[1], newline='') as f:
+              rows=list(csv.reader(f))
+          files=[r for r in rows if any(x.strip().lower().endswith(('.wav','.json','.zip')) for x in r)]
+          for ext in ('.wav','.json','.zip'):
+              print(ext.upper().lstrip('.')+'_COUNT',sum(any(x.strip().lower().endswith(ext) for x in r) for r in files))
+          print('INVENTORY_ROWS', max(0,len(rows)-1))
+          print('QUERY_PASS')
+          PY
