@@ -1,4 +1,4 @@
-name: R6.1 GPU configuration diagnostic (read only)
+name: R7 saved output probe (read only)
 on:
   push:
     branches: [ops/r6-output-probe]
@@ -11,7 +11,7 @@ jobs:
     steps:
       - name: Install Kaggle CLI without credentials
         run: python3 -m pip install --quiet kaggle
-      - name: Query saved output inventory (counts only)
+      - name: Check exact version 4 inventory (counts only)
         env:
           KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
         shell: bash
@@ -20,73 +20,17 @@ jobs:
           test -n "$KAGGLE_API_TOKEN" || { echo SECRET_MISSING; exit 1; }
           tmp=$(mktemp -d)
           trap 'rm -rf "$tmp"' EXIT
-          if timeout 60s kaggle kernels status dannymorozov/notebooke0502b4943 >"$tmp/status" 2>"$tmp/status_error"; then
-            python3 -c 'import re,sys; s=open(sys.argv[1]).read().lower(); m=re.search(r"\b(complete|completed|running|queued|pending|error|failed|cancelled|canceled)\b",s); print("KAGGLE_STATUS",m.group(1).upper() if m else "UNKNOWN")' "$tmp/status"
-          else echo STATUS_QUERY_FAILED; fi
-          if ! timeout 60s kaggle kernels files dannymorozov/notebooke0502b4943 --csv --page-size 200 >"$tmp/list" 2>"$tmp/error"; then
-            if grep -Eiq '401|unauthorized|authentication' "$tmp/error"; then echo AUTH_FAILED
-            elif grep -Eiq '403|forbidden' "$tmp/error"; then echo ACCESS_DENIED
-            elif grep -Eiq '404|not found' "$tmp/error"; then echo NOT_FOUND
-            else echo QUERY_FAILED; fi
+          if ! timeout 60s kaggle kernels files dannymorozov/notebooke0502b4943/4 --csv --page-size 200 >"$tmp/list" 2>"$tmp/error"; then
+            echo QUERY_FAILED
             exit 1
           fi
           python3 - "$tmp/list" <<'PY'
           import csv,sys
           with open(sys.argv[1], newline='') as f:
               rows=list(csv.reader(f))
-          files=[r for r in rows if any(x.strip().lower().endswith(('.wav','.json','.zip')) for x in r)]
           for ext in ('.wav','.json','.zip'):
-              print(ext.upper().lstrip('.')+'_COUNT',sum(any(x.strip().lower().endswith(ext) for x in r) for r in files))
-          print('R61_ZIP_PRESENT', int(any(any(x.strip().endswith('ch1-r6-results.zip') for x in r) for r in rows)))
-          print('INVENTORY_ROWS', max(0,len(rows)-1))
+              print(ext.upper().lstrip('.')+'_COUNT',sum(any(x.strip().lower().endswith(ext) for x in r) for r in rows))
+          print('R7_ZIP_PRESENT',int(any(any(x.strip().endswith('ch1-r7-results.zip') for x in r) for r in rows)))
+          print('R6_ZIP_PRESENT',int(any(any(x.strip().endswith('ch1-r6-results.zip') for x in r) for r in rows)))
           print('QUERY_PASS')
-          PY
-
-      - name: Diagnose saved notebook (allowlisted codes only)
-        env:
-          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-        shell: bash
-        run: |
-          set -eu
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          if ! timeout 60s kaggle kernels logs dannymorozov/notebooke0502b4943 >"$tmp/log" 2>"$tmp/error"; then
-            echo LOG_QUERY_FAILED
-            exit 1
-          fi
-          python3 - "$tmp/log" <<'PY'
-          import sys,re
-          s=open(sys.argv[1],errors='replace').read()
-          s=s.replace(r'\n','\n')
-          for code in ('GPU_PASS','REFERENCE_READ_PASS','MODEL_DATASET_SHA_PASS','VENV_PASS_WITHOUT_ENSUREPIP','WORKER_READY','CHUNK_PASS','R6_TECHNICAL_PASS','R61_ARCHIVE_PASS'):
-              print('MILESTONE',code,int(bool(re.search(r'(?m)^\s*'+code+r'\b',s))))
-          allowed=r'(?:R61_[A-Z_]+|PILOT_[A-Z_]+|T4_X2_REQUIRED|REFERENCE_[A-Z_]+|MODEL_[A-Z_]+|BASE_GPU_VERSION_CHANGED|RUNTIME_VERSIONS_CHANGED|PIP_EXIT_[0-9]+|VENV_[A-Z_]+|WORKER_FAILED|R6_DEADLINE|GPU_PACKAGE_IDENTITY_EXIT_[0-9]+|CHECKPOINT_[A-Z_]+|METRICS_IDENTITY|MISSING_RESULT|AUDIO_OR_CAP)'
-          codes=sorted(set(re.findall(r'(?:RuntimeError|ValueError|TimeoutError):\s*('+allowed+r')\b',s)))
-          for code in codes: print('DIAG_CODE',code)
-          if 'Set the pilot SHA256 and confirm authorized private pilot first.' in s: print('DIAG_CODE CONFIRMATION_POSSIBLE')
-          for kind in ('ModuleNotFoundError','FileNotFoundError','PermissionError','ImportError','KeyError','AssertionError','MemoryError','SyntaxError','OSError'):
-              if re.search(r'\b'+kind+r':',s): print('EXCEPTION_TYPE',kind)
-          print('FILE_NOT_FOUND_NVIDIA_SMI',int(bool(re.search(r"FileNotFoundError:[^\r\n]{0,300}nvidia-smi",s))))
-          print('LOG_QUERY_PASS',len(s),'chars')
-          PY
-
-      - name: Inspect metadata without exposing inputs
-        env:
-          KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
-        shell: bash
-        run: |
-          set -eu
-          tmp=$(mktemp -d)
-          trap 'rm -rf "$tmp"' EXIT
-          if ! timeout 60s kaggle kernels pull dannymorozov/notebooke0502b4943 -m -p "$tmp" >"$tmp/stdout" 2>"$tmp/stderr"; then
-            echo METADATA_QUERY_FAILED
-            exit 1
-          fi
-          python3 - "$tmp/kernel-metadata.json" <<'PY'
-          import json,sys
-          x=json.load(open(sys.argv[1]))
-          for name in ('enable_gpu','enable_internet','is_private'):
-              v=x.get(name)
-              print('NOTEBOOK_'+name.upper(), str(v) if type(v) is bool else 'UNKNOWN')
-          print('NOTEBOOK_DATASET_COUNT',len(x.get('dataset_sources') or []))
           PY
